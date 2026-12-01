@@ -1,0 +1,13 @@
+{
+  "domain": "itemized",
+  "name": "Itemized",
+  "codeowners": ["@hagerman"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/itemizedapp/itemized-hass",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/itemizedapp/itemized-hass",
+  "requirements": [],
+  "version": "0.1.0"
+}

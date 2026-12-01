@@ -1,0 +1,27 @@
+{
+  "categories": [
+    {
+      "id": 2,
+      "name": "Dairy",
+      "parent_id": 1,
+      "hierarchy_name": "Food > Dairy",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": 1,
+      "name": "Food",
+      "parent_id": null,
+      "hierarchy_name": "Food",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": 3,
+      "name": "Household",
+      "parent_id": null,
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

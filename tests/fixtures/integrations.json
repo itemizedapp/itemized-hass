@@ -1,0 +1,15 @@
+{
+  "api_version": "1",
+  "app_version": "2.4.1",
+  "capabilities": {
+    "items.list": true,
+    "summary.read": true,
+    "summary.next_item_id": true,
+    "shopping_list.read": true,
+    "shopping_list.check": true,
+    "shopping_list.add": true,
+    "shopping_list.remove": true,
+    "shopping_list.put_away": true,
+    "products.resolve": true
+  }
+}

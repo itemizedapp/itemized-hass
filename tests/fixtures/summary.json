@@ -1,0 +1,67 @@
+{
+  "counts": {
+    "in_stock_products": 3,
+    "in_stock_items": 12,
+    "all_products": 5,
+    "due_soon": 1,
+    "overdue": 2,
+    "shopping_list": 2,
+    "low_stock": 1
+  },
+  "due_soon_products": [
+    {
+      "id": 10,
+      "name": "Milk",
+      "in_stock_count": 2,
+      "next_due_on_date": "2026-12-02",
+      "next_location_name": "Kitchen > Fridge",
+      "next_item_id": 1001,
+      "low_stock_amount": null,
+      "manually_added_to_shopping_list": false
+    }
+  ],
+  "overdue_products": [
+    {
+      "id": 11,
+      "name": "Yogurt",
+      "in_stock_count": 1,
+      "next_due_on_date": "2026-11-01",
+      "next_location_name": "Kitchen > Fridge",
+      "next_item_id": 1002,
+      "low_stock_amount": null,
+      "manually_added_to_shopping_list": false
+    },
+    {
+      "id": 12,
+      "name": "Bread",
+      "in_stock_count": 1,
+      "next_due_on_date": "2026-11-15",
+      "next_location_name": "Kitchen > Pantry",
+      "next_item_id": null,
+      "low_stock_amount": 2,
+      "manually_added_to_shopping_list": true
+    }
+  ],
+  "shopping_list_products": [
+    {
+      "id": 13,
+      "name": "Eggs",
+      "in_stock_count": 0,
+      "next_due_on_date": null,
+      "next_location_name": "",
+      "next_item_id": null,
+      "low_stock_amount": 6,
+      "manually_added_to_shopping_list": false
+    },
+    {
+      "id": 14,
+      "name": "Butter",
+      "in_stock_count": 0,
+      "next_due_on_date": null,
+      "next_location_name": "",
+      "next_item_id": null,
+      "low_stock_amount": null,
+      "manually_added_to_shopping_list": true
+    }
+  ]
+}

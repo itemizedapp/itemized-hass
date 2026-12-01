@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to itemized",
+        "description": "Enter the base URL of your itemized server and a Personal API Token. See the [documentation]({documentation_url}) for help creating a token.",
+        "data": {
+          "url": "Server URL",
+          "api_token": "Personal API Token",
+          "verify_ssl": "Verify SSL certificate"
+        },
+        "data_description": {
+          "url": "The base URL of your itemized server, without a trailing slash.",
+          "api_token": "A token beginning with itm_ from itemized Settings > API Tokens.",
+          "verify_ssl": "Disable only for a self-signed certificate you trust."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate itemized",
+        "description": "The itemized server at {url} rejected the stored API token. Enter a replacement token.",
+        "data": {
+          "api_token": "Personal API Token"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter a valid HTTP or HTTPS server URL.",
+      "invalid_auth": "The itemized server rejected this API token.",
+      "cannot_connect": "Unable to connect to the itemized server.",
+      "incompatible_version": "This itemized server is not compatible with the integration.",
+      "api_error": "The itemized server returned an unexpected response.",
+      "unknown": "An unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This itemized server is already configured.",
+      "reauth_successful": "Reauthentication was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Itemized options",
+        "data": {
+          "scan_interval": "Polling interval (seconds)",
+          "default_category_id": "Default category",
+          "default_location_id": "Default location"
+        },
+        "data_description": {
+          "scan_interval": "How often to refresh summary data, from 30 to 3600 seconds.",
+          "default_category_id": "Optional category used by future add-by-name actions.",
+          "default_location_id": "Optional location used by future add-by-name actions."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The itemized server rejected this API token.",
+      "cannot_connect": "Unable to connect to the itemized server.",
+      "incompatible_version": "This itemized server is not compatible with the integration.",
+      "api_error": "The itemized server returned an unexpected response.",
+      "unknown": "An unexpected error occurred."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "due_soon": {
+        "name": "Due soon"
+      },
+      "overdue": {
+        "name": "Overdue"
+      },
+      "shopping_list": {
+        "name": "Shopping list"
+      },
+      "in_stock_items": {
+        "name": "In stock items"
+      }
+    }
+  }
+}
