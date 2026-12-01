@@ -26,6 +26,7 @@ packages = ["custom_components", "custom_components.itemized"]
 [tool.setuptools.package-data]
 "custom_components.itemized" = [
   "manifest.json",
+  "icons.json",
   "strings.json",
   "translations/*.json",
   "brand/*.png",

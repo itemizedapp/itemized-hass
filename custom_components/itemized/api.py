@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from json import JSONDecodeError
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import aiohttp
 
@@ -13,10 +14,16 @@ from .models import (
     IntegrationInfo,
     ItemizedCategory,
     ItemizedData,
+    ItemizedItem,
     ItemizedLocation,
+    ItemizedShoppingListItem,
     parse_categories,
     parse_integration_info,
+    parse_items,
     parse_locations,
+    parse_shopping_list,
+    parse_shopping_list_item_response,
+    parse_shopping_list_removal,
     parse_summary,
 )
 
@@ -39,6 +46,10 @@ class ItemizedCompatibilityError(ItemizedError):
 
 class ItemizedApiError(ItemizedError):
     """Raised for other API or response payload failures."""
+
+
+class ItemizedValidationError(ItemizedApiError):
+    """Raised when the server rejects a mutation as invalid."""
 
 
 def normalize_base_url(url: str) -> str:
@@ -78,24 +89,37 @@ class ItemizedClient:
         """Return the normalized base URL."""
         return self._base_url
 
-    async def _async_request(self, path: str) -> Any:
-        """Perform an authenticated GET request and decode JSON."""
+    async def _async_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Perform an authenticated request and decode JSON."""
         url = f"{self._base_url}{path}"
         headers = {
             "Authorization": f"Bearer {self._api_token}",
             "Accept": "application/json",
         }
+        request_kwargs: dict[str, Any] = {}
+        if json_body is not None:
+            request_kwargs["json"] = dict(json_body)
 
         try:
-            async with self._session.get(
+            async with self._session.request(
+                method,
                 url,
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
+                **request_kwargs,
             ) as response:
                 if response.status in (401, 403):
                     raise ItemizedAuthError(
                         f"itemized rejected the API token ({response.status})"
                     )
+                if response.status == 422:
+                    raise ItemizedValidationError(await _validation_message(response))
                 if not 200 <= response.status < 300:
                     raise ItemizedApiError(f"itemized returned HTTP {response.status}")
                 try:
@@ -114,7 +138,7 @@ class ItemizedClient:
 
     async def async_get_integrations(self) -> IntegrationInfo:
         """Validate and return itemized integration metadata."""
-        payload = await self._async_request("/api/integrations")
+        payload = await self._async_request("GET", "/api/integrations")
 
         try:
             info = parse_integration_info(payload)
@@ -142,7 +166,7 @@ class ItemizedClient:
 
     async def async_get_summary(self) -> ItemizedData:
         """Return the current itemized inventory summary."""
-        payload = await self._async_request("/api/summary")
+        payload = await self._async_request("GET", "/api/summary")
         try:
             return parse_summary(payload)
         except (TypeError, ValueError) as err:
@@ -152,7 +176,7 @@ class ItemizedClient:
 
     async def async_get_categories(self) -> tuple[ItemizedCategory, ...]:
         """Return itemized categories."""
-        payload = await self._async_request("/api/categories")
+        payload = await self._async_request("GET", "/api/categories")
         try:
             return parse_categories(payload)
         except (TypeError, ValueError) as err:
@@ -162,10 +186,118 @@ class ItemizedClient:
 
     async def async_get_locations(self) -> tuple[ItemizedLocation, ...]:
         """Return itemized locations."""
-        payload = await self._async_request("/api/locations")
+        payload = await self._async_request("GET", "/api/locations")
         try:
             return parse_locations(payload)
         except (TypeError, ValueError) as err:
             raise ItemizedApiError(
                 "itemized returned an invalid locations payload"
             ) from err
+
+    async def async_get_items(
+        self,
+        status: str = "in_stock",
+        due_after: str | None = None,
+        due_before: str | None = None,
+    ) -> tuple[ItemizedItem, ...]:
+        """Return items filtered by status and inclusive due-date bounds."""
+        params: dict[str, str] = {"status": status}
+        if due_after is not None:
+            params["due_after"] = due_after
+        if due_before is not None:
+            params["due_before"] = due_before
+
+        payload = await self._async_request("GET", f"/api/items?{urlencode(params)}")
+        try:
+            return parse_items(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid items payload"
+            ) from err
+
+    async def async_get_shopping_list(
+        self,
+    ) -> tuple[ItemizedShoppingListItem, ...]:
+        """Return the itemized shopping list."""
+        payload = await self._async_request("GET", "/api/shopping-list")
+        try:
+            return parse_shopping_list(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid shopping list payload"
+            ) from err
+
+    async def async_set_shopping_list_checked(
+        self,
+        product_id: int,
+        checked: bool,
+    ) -> ItemizedShoppingListItem:
+        """Set the checked state of a shopping-list product."""
+        payload = await self._async_request(
+            "PUT",
+            f"/api/shopping-list/{product_id}",
+            json_body={"checked": checked},
+        )
+        try:
+            return parse_shopping_list_item_response(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid shopping list item payload"
+            ) from err
+
+    async def async_add_shopping_list_item(
+        self,
+        name: str,
+        category_id: int | None = None,
+        default_location_id: int | None = None,
+    ) -> ItemizedShoppingListItem:
+        """Add a product to the shopping list by name."""
+        body: dict[str, Any] = {"name": name.strip()}
+        if category_id is not None:
+            body["category_id"] = category_id
+        if default_location_id is not None:
+            body["default_location_id"] = default_location_id
+
+        payload = await self._async_request(
+            "POST",
+            "/api/shopping-list",
+            json_body=body,
+        )
+        try:
+            return parse_shopping_list_item_response(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid shopping list item payload"
+            ) from err
+
+    async def async_delete_shopping_list_item(self, product_id: int) -> bool:
+        """Remove a product from the shopping list and report if it remains."""
+        payload = await self._async_request(
+            "DELETE", f"/api/shopping-list/{product_id}"
+        )
+        try:
+            return parse_shopping_list_removal(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid shopping list removal payload"
+            ) from err
+
+
+async def _validation_message(response: aiohttp.ClientResponse) -> str:
+    """Extract an actionable validation message from a 422 response."""
+    fallback = "itemized rejected the request as invalid"
+    try:
+        payload = await response.json(content_type=None)
+    except (
+        aiohttp.ContentTypeError,
+        JSONDecodeError,
+        ValueError,
+        UnicodeDecodeError,
+    ):
+        return fallback
+
+    if isinstance(payload, Mapping):
+        error = payload.get("error")
+        if isinstance(error, str) and error.strip():
+            return error.strip()
+    return fallback

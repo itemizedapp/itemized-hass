@@ -17,8 +17,14 @@ from .api import (
     ItemizedCompatibilityError,
     ItemizedConnectionError,
 )
-from .const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL, PLATFORMS
-from .coordinator import ItemizedCoordinator
+from .const import (
+    CAPABILITY_SHOPPING_LIST_READ,
+    CONF_API_TOKEN,
+    CONF_URL,
+    CONF_VERIFY_SSL,
+    PLATFORMS,
+)
+from .coordinator import ItemizedCoordinator, ItemizedShoppingListCoordinator
 from .models import IntegrationInfo
 
 PLATFORMS_LIST: tuple[Platform, ...] = tuple(
@@ -32,6 +38,7 @@ class ItemizedRuntimeData:
 
     client: ItemizedClient
     coordinator: ItemizedCoordinator
+    shopping_list_coordinator: ItemizedShoppingListCoordinator | None
     integration: IntegrationInfo
 
 
@@ -60,9 +67,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ItemizedConfigEntry) -> 
     coordinator = ItemizedCoordinator(hass, entry, client, integration)
     await coordinator.async_config_entry_first_refresh()
 
+    shopping_list_coordinator: ItemizedShoppingListCoordinator | None = None
+    if integration.capabilities.get(CAPABILITY_SHOPPING_LIST_READ, False):
+        shopping_list_coordinator = ItemizedShoppingListCoordinator(
+            hass, entry, client, integration
+        )
+        await shopping_list_coordinator.async_config_entry_first_refresh()
+
     entry.runtime_data = ItemizedRuntimeData(
         client=client,
         coordinator=coordinator,
+        shopping_list_coordinator=shopping_list_coordinator,
         integration=integration,
     )
 

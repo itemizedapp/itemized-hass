@@ -22,6 +22,7 @@ def mock_api_payloads() -> dict[str, dict]:
         "/api/summary": load_json_fixture("summary.json"),
         "/api/categories": load_json_fixture("categories.json"),
         "/api/locations": load_json_fixture("locations.json"),
+        "/api/shopping-list": load_json_fixture("shopping_list.json"),
     }
 
 

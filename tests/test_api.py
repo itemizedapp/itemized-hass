@@ -12,6 +12,7 @@ from custom_components.itemized.api import (
     ItemizedClient,
     ItemizedCompatibilityError,
     ItemizedConnectionError,
+    ItemizedValidationError,
     normalize_base_url,
 )
 from custom_components.itemized.const import REQUIRED_CAPABILITIES
@@ -305,3 +306,286 @@ async def test_malformed_categories_and_locations(
 
     with pytest.raises(ItemizedApiError):
         await getattr(client, method)()
+
+
+async def test_items_default_query_and_parsing(hass, aioclient_mock) -> None:
+    """Items default to in-stock and expose the consumed fields."""
+    aioclient_mock.get(
+        f"{BASE_URL}/api/items?status=in_stock",
+        json=load_json_fixture("items.json"),
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    items = await client.async_get_items()
+
+    assert [(item.id, item.product_id, item.product_name) for item in items] == [
+        (1001, 10, "Milk"),
+        (1002, 11, "Yogurt"),
+        (1003, 15, "Rice"),
+    ]
+    assert items[0].location_name == "Kitchen > Fridge"
+    assert items[0].status == "in_stock"
+    assert items[0].due_on_date == "2026-12-02"
+    assert items[1].location_name is None
+    assert items[2].due_on_date is None
+    assert str(aioclient_mock.mock_calls[0][1]) == (
+        f"{BASE_URL}/api/items?status=in_stock"
+    )
+
+
+async def test_items_filtered_query(hass, aioclient_mock) -> None:
+    """Date bounds are sent as inclusive query parameters."""
+    url = (
+        f"{BASE_URL}/api/items?status=in_stock"
+        "&due_after=2026-11-01&due_before=2026-12-01"
+    )
+    aioclient_mock.get(url, json={"items": []})
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    items = await client.async_get_items(
+        due_after="2026-11-01", due_before="2026-12-01"
+    )
+
+    assert items == ()
+    assert str(aioclient_mock.mock_calls[0][1]) == url
+
+
+async def test_items_custom_status(hass, aioclient_mock) -> None:
+    """The status filter is configurable."""
+    aioclient_mock.get(f"{BASE_URL}/api/items?status=consumed", json={"items": []})
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    assert await client.async_get_items(status="consumed") == ()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"items": {}},
+        {"items": [{"product_id": 1, "product_name": "Milk", "status": "in_stock"}]},
+        {
+            "items": [
+                {
+                    "id": 1,
+                    "product_id": "1",
+                    "product_name": "Milk",
+                    "status": "in_stock",
+                }
+            ]
+        },
+        {
+            "items": [
+                {
+                    "id": 1,
+                    "product_id": 1,
+                    "product_name": "",
+                    "status": "in_stock",
+                }
+            ]
+        },
+    ],
+)
+async def test_malformed_items(hass, aioclient_mock, payload) -> None:
+    """Malformed item payloads become ItemizedApiError."""
+    aioclient_mock.get(f"{BASE_URL}/api/items?status=in_stock", json=payload)
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedApiError):
+        await client.async_get_items()
+
+
+async def test_shopping_list_parsing(hass, aioclient_mock) -> None:
+    """Shopping-list entries expose reason, quantities, and state."""
+    aioclient_mock.get(
+        f"{BASE_URL}/api/shopping-list",
+        json=load_json_fixture("shopping_list.json"),
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    items = await client.async_get_shopping_list()
+
+    assert [(item.id, item.name) for item in items] == [(13, "Eggs"), (14, "Butter")]
+    assert items[0].reason == "low_stock"
+    assert items[0].needed_quantity == 2
+    assert items[0].pending_quantity == 0
+    assert items[0].pending_purchased_on_date is None
+    assert items[0].checked is False
+    assert items[0].on_shopping_list is True
+    assert items[0].low_stock is True
+    assert items[1].reason == "manual"
+    assert items[1].pending_quantity == 1
+    assert items[1].pending_purchased_on_date == "2026-11-29"
+    assert items[1].checked is True
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"items": {}},
+        {"items": [{"id": 1, "name": "Eggs"}]},
+        {
+            "items": [
+                {
+                    "id": 1,
+                    "name": "Eggs",
+                    "checked": "yes",
+                    "on_shopping_list": True,
+                    "low_stock": False,
+                }
+            ]
+        },
+    ],
+)
+async def test_malformed_shopping_list(hass, aioclient_mock, payload) -> None:
+    """Malformed shopping-list payloads become ItemizedApiError."""
+    aioclient_mock.get(f"{BASE_URL}/api/shopping-list", json=payload)
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedApiError):
+        await client.async_get_shopping_list()
+
+
+def _shopping_item_payload() -> dict:
+    return load_json_fixture("shopping_list.json")["items"][0]
+
+
+async def test_set_checked(hass, aioclient_mock) -> None:
+    """Checking sends the desired boolean and parses the item envelope."""
+    aioclient_mock.put(
+        f"{BASE_URL}/api/shopping-list/13",
+        json={"item": {**_shopping_item_payload(), "checked": True}},
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    item = await client.async_set_shopping_list_checked(13, True)
+
+    method, url, data, _ = aioclient_mock.mock_calls[0]
+    assert method.lower() == "put"
+    assert str(url) == f"{BASE_URL}/api/shopping-list/13"
+    assert data == {"checked": True}
+    assert item.id == 13
+    assert item.checked is True
+
+
+async def test_add_shopping_list_item_with_defaults(hass, aioclient_mock) -> None:
+    """Adding trims the name and includes configured defaults."""
+    aioclient_mock.post(
+        f"{BASE_URL}/api/shopping-list",
+        json={"item": _shopping_item_payload()},
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    item = await client.async_add_shopping_list_item(
+        "  Eggs  ", category_id=1, default_location_id=2
+    )
+
+    method, url, data, _ = aioclient_mock.mock_calls[0]
+    assert method.lower() == "post"
+    assert str(url) == f"{BASE_URL}/api/shopping-list"
+    assert data == {"name": "Eggs", "category_id": 1, "default_location_id": 2}
+    assert item.name == "Eggs"
+
+
+async def test_add_shopping_list_item_without_defaults(hass, aioclient_mock) -> None:
+    """Unset defaults are omitted from the request body."""
+    aioclient_mock.post(
+        f"{BASE_URL}/api/shopping-list",
+        json={"item": _shopping_item_payload()},
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    await client.async_add_shopping_list_item("Butter")
+
+    assert aioclient_mock.mock_calls[0][2] == {"name": "Butter"}
+
+
+async def test_delete_shopping_list_item(hass, aioclient_mock) -> None:
+    """Removal returns whether the product is still on the list."""
+    aioclient_mock.delete(
+        f"{BASE_URL}/api/shopping-list/13",
+        json={"ok": True, "still_on_list": True, "reason": "low_stock"},
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    still_on_list = await client.async_delete_shopping_list_item(13)
+
+    method, url, _, _ = aioclient_mock.mock_calls[0]
+    assert method.lower() == "delete"
+    assert str(url) == f"{BASE_URL}/api/shopping-list/13"
+    assert still_on_list is True
+
+
+async def test_validation_error_from_json(hass, aioclient_mock) -> None:
+    """A JSON 422 response carries the server error message."""
+    aioclient_mock.post(
+        f"{BASE_URL}/api/shopping-list",
+        status=422,
+        json={"error": "Category is required"},
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedValidationError, match="Category is required"):
+        await client.async_add_shopping_list_item("New product")
+
+
+async def test_validation_error_without_json(hass, aioclient_mock) -> None:
+    """A non-JSON 422 response uses the generic fallback message."""
+    aioclient_mock.post(
+        f"{BASE_URL}/api/shopping-list",
+        status=422,
+        text="invalid",
+        headers={"Content-Type": "text/plain"},
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedValidationError, match="rejected the request"):
+        await client.async_add_shopping_list_item("New product")
+
+
+@pytest.mark.parametrize(
+    ("status", "exception"),
+    [(401, ItemizedAuthError), (500, ItemizedApiError)],
+)
+async def test_mutation_http_errors(
+    hass, aioclient_mock, status: int, exception: type[Exception]
+) -> None:
+    """Auth and other failures keep their existing types for mutations."""
+    aioclient_mock.put(f"{BASE_URL}/api/shopping-list/13", status=status)
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(exception):
+        await client.async_set_shopping_list_checked(13, True)
+
+
+async def test_mutation_connection_error(hass, aioclient_mock) -> None:
+    """Connection failures during mutations become ItemizedConnectionError."""
+    aioclient_mock.delete(
+        f"{BASE_URL}/api/shopping-list/13", exc=aiohttp.ClientError("boom")
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedConnectionError):
+        await client.async_delete_shopping_list_item(13)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"item": None},
+        {"ok": False, "still_on_list": False},
+        {"ok": True, "still_on_list": "yes"},
+    ],
+)
+async def test_malformed_mutation_envelopes(hass, aioclient_mock, payload) -> None:
+    """Malformed mutation envelopes become ItemizedApiError."""
+    aioclient_mock.put(f"{BASE_URL}/api/shopping-list/13", json=payload)
+    aioclient_mock.delete(f"{BASE_URL}/api/shopping-list/13", json=payload)
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedApiError):
+        await client.async_set_shopping_list_checked(13, True)
+    with pytest.raises(ItemizedApiError):
+        await client.async_delete_shopping_list_item(13)

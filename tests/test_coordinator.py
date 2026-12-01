@@ -18,7 +18,11 @@ from custom_components.itemized.const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
 )
-from custom_components.itemized.coordinator import ItemizedCoordinator, _scan_interval
+from custom_components.itemized.coordinator import (
+    ItemizedCoordinator,
+    ItemizedShoppingListCoordinator,
+    _scan_interval,
+)
 from custom_components.itemized.models import parse_integration_info
 from tests.helpers import API_TOKEN, BASE_URL, load_json_fixture
 
@@ -124,6 +128,71 @@ async def test_api_failure(hass, aioclient_mock) -> None:
     entry.add_to_hass(hass)
     aioclient_mock.get(f"{BASE_URL}/api/summary", status=500)
     coordinator = _coordinator(hass, entry)
+
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+
+def _shopping_coordinator(hass, entry) -> ItemizedShoppingListCoordinator:
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+    integration = parse_integration_info(load_json_fixture("integrations.json"))
+    return ItemizedShoppingListCoordinator(hass, entry, client, integration)
+
+
+async def test_shopping_list_refresh(hass, aioclient_mock) -> None:
+    """Shopping-list refreshes use only the shopping-list endpoint."""
+    entry = _entry(**{CONF_SCAN_INTERVAL: 60})
+    entry.add_to_hass(hass)
+    aioclient_mock.get(
+        f"{BASE_URL}/api/shopping-list",
+        json=load_json_fixture("shopping_list.json"),
+    )
+    coordinator = _shopping_coordinator(hass, entry)
+
+    await coordinator.async_refresh()
+
+    assert coordinator.last_update_success is True
+    assert coordinator.update_interval is not None
+    assert coordinator.update_interval.total_seconds() == 60
+    assert coordinator.data is not None
+    assert [item.name for item in coordinator.data] == ["Eggs", "Butter"]
+    assert str(aioclient_mock.mock_calls[0][1]) == f"{BASE_URL}/api/shopping-list"
+
+
+async def test_shopping_list_revoked_token(hass, aioclient_mock) -> None:
+    """401 responses become ConfigEntryAuthFailed for the shopping list."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    aioclient_mock.get(f"{BASE_URL}/api/shopping-list", status=401)
+    coordinator = _shopping_coordinator(hass, entry)
+
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+
+
+@pytest.mark.parametrize(
+    "exception",
+    [aiohttp.ClientError("boom"), TimeoutError()],
+)
+async def test_shopping_list_connection_failure(
+    hass, aioclient_mock, exception
+) -> None:
+    """Connection failures become UpdateFailed for the shopping list."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    aioclient_mock.get(f"{BASE_URL}/api/shopping-list", exc=exception)
+    coordinator = _shopping_coordinator(hass, entry)
+
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+
+async def test_shopping_list_api_failure(hass, aioclient_mock) -> None:
+    """Other API failures become UpdateFailed for the shopping list."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    aioclient_mock.get(f"{BASE_URL}/api/shopping-list", status=500)
+    coordinator = _shopping_coordinator(hass, entry)
 
     with pytest.raises(UpdateFailed):
         await coordinator._async_update_data()

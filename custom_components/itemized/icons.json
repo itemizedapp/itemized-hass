@@ -1,0 +1,28 @@
+{
+  "entity": {
+    "sensor": {
+      "due_soon": {
+        "default": "mdi:calendar-clock"
+      },
+      "overdue": {
+        "default": "mdi:calendar-alert"
+      },
+      "shopping_list": {
+        "default": "mdi:format-list-checks"
+      },
+      "in_stock_items": {
+        "default": "mdi:package-variant-closed"
+      }
+    },
+    "calendar": {
+      "expirations": {
+        "default": "mdi:calendar-month-outline"
+      }
+    },
+    "todo": {
+      "shopping_list": {
+        "default": "mdi:cart-outline"
+      }
+    }
+  }
+}

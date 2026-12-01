@@ -1,0 +1,26 @@
+{
+  "items": [
+    {
+      "id": 13,
+      "name": "Eggs",
+      "reason": "low_stock",
+      "needed_quantity": 2,
+      "pending_quantity": 0,
+      "pending_purchased_on_date": null,
+      "checked": false,
+      "on_shopping_list": true,
+      "low_stock": true
+    },
+    {
+      "id": 14,
+      "name": "Butter",
+      "reason": "manual",
+      "needed_quantity": 0,
+      "pending_quantity": 1,
+      "pending_purchased_on_date": "2026-11-29",
+      "checked": true,
+      "on_shopping_list": true,
+      "low_stock": false
+    }
+  ]
+}

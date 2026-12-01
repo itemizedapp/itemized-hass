@@ -14,6 +14,7 @@ def _entity_entries(hass, entry) -> dict[str, er.RegistryEntry]:
     return {
         entity.unique_id: entity
         for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if entity.entity_id.startswith("sensor.")
     }
 
 

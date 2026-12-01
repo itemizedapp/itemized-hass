@@ -57,6 +57,18 @@ def _optional_int(value: Any, name: str) -> int | None:
     return _require_int(value, name)
 
 
+def _require_bool(value: Any, name: str) -> bool:
+    if not isinstance(value, bool):
+        raise _InvalidPayload(f"{name} must be a boolean")
+    return value
+
+
+def _optional_count(value: Any, name: str) -> int | None:
+    if value is None:
+        return None
+    return _require_count(value, name)
+
+
 @dataclass(frozen=True, slots=True)
 class IntegrationInfo:
     """Validated integration discovery metadata."""
@@ -117,6 +129,33 @@ class ItemizedLocation:
     parent_id: int | None
     is_freezer: bool
     hierarchy_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedItem:
+    """An in-stock item with an optional expiration date."""
+
+    id: int
+    product_id: int
+    product_name: str
+    location_name: str | None
+    status: str
+    due_on_date: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedShoppingListItem:
+    """An entry in the itemized shopping list."""
+
+    id: int
+    name: str
+    reason: str | None
+    needed_quantity: int | None
+    pending_quantity: int | None
+    pending_purchased_on_date: str | None
+    checked: bool
+    on_shopping_list: bool
+    low_stock: bool
 
 
 def parse_integration_info(payload: Any) -> IntegrationInfo:
@@ -225,3 +264,72 @@ def parse_locations(payload: Any) -> tuple[ItemizedLocation, ...]:
         )
 
     return tuple(locations)
+
+
+def _parse_item(payload: Any) -> ItemizedItem:
+    data = _require_mapping(payload, "item")
+    return ItemizedItem(
+        id=_require_int(data.get("id"), "item id"),
+        product_id=_require_int(data.get("product_id"), "item product_id"),
+        product_name=_require_str(data.get("product_name"), "item product_name"),
+        location_name=_optional_str(data.get("location_name"), "item location_name"),
+        status=_require_str(data.get("status"), "item status"),
+        due_on_date=_optional_str(data.get("due_on_date"), "item due_on_date"),
+    )
+
+
+def parse_items(payload: Any) -> tuple[ItemizedItem, ...]:
+    """Parse the ``GET /api/items`` payload."""
+    data = _require_mapping(payload, "items response")
+    return tuple(
+        _parse_item(item) for item in _require_list(data.get("items"), "items")
+    )
+
+
+def _parse_shopping_list_item(payload: Any) -> ItemizedShoppingListItem:
+    data = _require_mapping(payload, "shopping list item")
+    return ItemizedShoppingListItem(
+        id=_require_int(data.get("id"), "shopping list item id"),
+        name=_require_str(data.get("name"), "shopping list item name"),
+        reason=_optional_str(data.get("reason"), "shopping list item reason"),
+        needed_quantity=_optional_count(
+            data.get("needed_quantity"), "shopping list item needed_quantity"
+        ),
+        pending_quantity=_optional_count(
+            data.get("pending_quantity"), "shopping list item pending_quantity"
+        ),
+        pending_purchased_on_date=_optional_str(
+            data.get("pending_purchased_on_date"),
+            "shopping list item pending_purchased_on_date",
+        ),
+        checked=_require_bool(data.get("checked"), "shopping list item checked"),
+        on_shopping_list=_require_bool(
+            data.get("on_shopping_list"), "shopping list item on_shopping_list"
+        ),
+        low_stock=_require_bool(data.get("low_stock"), "shopping list item low_stock"),
+    )
+
+
+def parse_shopping_list(payload: Any) -> tuple[ItemizedShoppingListItem, ...]:
+    """Parse the ``GET /api/shopping-list`` payload."""
+    data = _require_mapping(payload, "shopping list response")
+    return tuple(
+        _parse_shopping_list_item(item)
+        for item in _require_list(data.get("items"), "items")
+    )
+
+
+def parse_shopping_list_item_response(payload: Any) -> ItemizedShoppingListItem:
+    """Parse a shopping-list mutation response containing an ``item``."""
+    data = _require_mapping(payload, "shopping list item response")
+    return _parse_shopping_list_item(data.get("item"))
+
+
+def parse_shopping_list_removal(payload: Any) -> bool:
+    """Parse a shopping-list removal response and return ``still_on_list``."""
+    data = _require_mapping(payload, "shopping list removal response")
+    if not _require_bool(data.get("ok"), "shopping list removal ok"):
+        raise _InvalidPayload("shopping list removal was not successful")
+    return _require_bool(
+        data.get("still_on_list"), "shopping list removal still_on_list"
+    )

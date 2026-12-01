@@ -13,13 +13,12 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import ItemizedConfigEntry
-from .const import CONF_URL, DOMAIN
 from .coordinator import ItemizedCoordinator
+from .entity import itemized_device_info
 from .models import IntegrationInfo, ItemizedData, ItemizedProduct
 
 
@@ -62,17 +61,6 @@ SENSOR_DESCRIPTIONS: tuple[ItemizedSensorEntityDescription, ...] = (
 )
 
 
-def _device_info(entry: ConfigEntry, integration: IntegrationInfo) -> DeviceInfo:
-    """Return shared device metadata for itemized entities."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name="itemized",
-        manufacturer="itemized",
-        configuration_url=entry.data[CONF_URL],
-        sw_version=integration.app_version,
-    )
-
-
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ItemizedConfigEntry,
@@ -108,7 +96,7 @@ class ItemizedSensor(CoordinatorEntity[ItemizedCoordinator], SensorEntity):
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = _device_info(entry, integration)
+        self._attr_device_info = itemized_device_info(entry, integration)
 
     @property
     def native_value(self) -> int:

@@ -47,8 +47,8 @@
         },
         "data_description": {
           "scan_interval": "How often to refresh summary data, from 30 to 3600 seconds.",
-          "default_category_id": "Optional category used by future add-by-name actions.",
-          "default_location_id": "Optional location used by future add-by-name actions."
+          "default_category_id": "Optional category used when adding items by name.",
+          "default_location_id": "Optional location used when adding items by name."
         }
       }
     },
@@ -73,6 +73,16 @@
       },
       "in_stock_items": {
         "name": "In stock items"
+      }
+    },
+    "calendar": {
+      "expirations": {
+        "name": "Expirations"
+      }
+    },
+    "todo": {
+      "shopping_list": {
+        "name": "Shopping list"
       }
     }
   }

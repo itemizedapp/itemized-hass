@@ -21,6 +21,12 @@ REQUIRED_CAPABILITIES: Final[tuple[str, ...]] = (
     "summary.next_item_id",
 )
 
+CAPABILITY_ITEMS_LIST: Final = "items.list"
+CAPABILITY_SHOPPING_LIST_READ: Final = "shopping_list.read"
+CAPABILITY_SHOPPING_LIST_CHECK: Final = "shopping_list.check"
+CAPABILITY_SHOPPING_LIST_ADD: Final = "shopping_list.add"
+CAPABILITY_SHOPPING_LIST_REMOVE: Final = "shopping_list.remove"
+
 REQUEST_TIMEOUT: Final = 30
 
-PLATFORMS: Final = ["sensor"]
+PLATFORMS: Final = ["sensor", "calendar", "todo"]
