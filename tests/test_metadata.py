@@ -31,7 +31,8 @@ def test_services_yaml_valid_and_complete() -> None:
     for action, definition in services.items():
         assert definition["name"]
         assert definition["description"]
-        assert definition["response"] == {"optional": True}
+        # Response support is declared on registration and derived by hassfest.
+        assert "response" not in definition
         assert definition["fields"]["config_entry_id"]["selector"] == {
             "config_entry": {"integration": "itemized"}
         }

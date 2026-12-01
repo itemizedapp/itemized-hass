@@ -1,8 +1,6 @@
 resolve_product:
   name: Resolve product
   description: Resolve a spoken or typed product name into ranked itemized candidates without changing inventory.
-  response:
-    optional: true
   fields:
     config_entry_id:
       name: Config entry
@@ -31,8 +29,6 @@ resolve_product:
 consume_item:
   name: Consume item
   description: Consume an inventory item for an exactly targeted product and refresh itemized state.
-  response:
-    optional: true
   fields:
     config_entry_id:
       name: Config entry
@@ -67,8 +63,6 @@ consume_item:
 add_item:
   name: Add item
   description: Add stock to an exactly targeted existing itemized product.
-  response:
-    optional: true
   fields:
     config_entry_id:
       name: Config entry
@@ -126,8 +120,6 @@ add_item:
 toggle_shopping_list:
   name: Toggle shopping list
   description: Add, remove, or toggle an exactly targeted product on the itemized shopping list.
-  response:
-    optional: true
   fields:
     config_entry_id:
       name: Config entry
@@ -165,8 +157,6 @@ toggle_shopping_list:
 print_label:
   name: Print label
   description: Print a product label or an exact item label without changing inventory.
-  response:
-    optional: true
   fields:
     config_entry_id:
       name: Config entry

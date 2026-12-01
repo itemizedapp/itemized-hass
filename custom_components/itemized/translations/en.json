@@ -229,16 +229,16 @@
       "message": "Provide only one of name or product_id."
     },
     "no_match": {
-      "message": "No itemized product exactly matches '{name}'."
+      "message": "No itemized product exactly matches {name}."
     },
     "not_exact": {
-      "message": "No exact itemized product matches '{name}'. Resolve the product first and use product_id."
+      "message": "No exact itemized product matches {name}. Resolve the product first and use product_id."
     },
     "ambiguous": {
-      "message": "Multiple itemized products match '{name}' exactly. Use product_id to choose one."
+      "message": "Multiple itemized products match {name} exactly. Use product_id to choose one."
     },
     "out_of_stock": {
-      "message": "The itemized product '{name}' is out of stock."
+      "message": "The itemized product {name} is out of stock."
     },
     "not_found": {
       "message": "The requested itemized product or item was not found."
@@ -256,7 +256,7 @@
       "message": "The itemized server returned an unexpected response."
     },
     "shopping_list_defaults_required": {
-      "message": "Unable to add '{name}' to the itemized shopping list: {error}. Set Default Category and Default Location in the integration's Configure options."
+      "message": "Unable to add {name} to the itemized shopping list: {error}. Set Default Category and Default Location in the integration's Configure options."
     }
   }
 }
