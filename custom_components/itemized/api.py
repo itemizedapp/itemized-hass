@@ -12,15 +12,26 @@ import aiohttp
 from .const import API_VERSION, REQUEST_TIMEOUT, REQUIRED_CAPABILITIES
 from .models import (
     IntegrationInfo,
+    ItemizedAddItemsResult,
     ItemizedCategory,
+    ItemizedConsumeResult,
     ItemizedData,
     ItemizedItem,
     ItemizedLocation,
+    ItemizedPrintResult,
+    ItemizedProductDetails,
+    ItemizedResolveResult,
     ItemizedShoppingListItem,
+    ItemizedShoppingListRemoval,
+    parse_add_items_result,
     parse_categories,
+    parse_consume_result,
     parse_integration_info,
     parse_items,
     parse_locations,
+    parse_print_result,
+    parse_product_details,
+    parse_resolve_result,
     parse_shopping_list,
     parse_shopping_list_item_response,
     parse_shopping_list_removal,
@@ -50,6 +61,10 @@ class ItemizedApiError(ItemizedError):
 
 class ItemizedValidationError(ItemizedApiError):
     """Raised when the server rejects a mutation as invalid."""
+
+
+class ItemizedNotFoundError(ItemizedApiError):
+    """Raised when the server reports that a requested resource is missing."""
 
 
 def normalize_base_url(url: str) -> str:
@@ -120,6 +135,8 @@ class ItemizedClient:
                     )
                 if response.status == 422:
                     raise ItemizedValidationError(await _validation_message(response))
+                if response.status == 404:
+                    raise ItemizedNotFoundError("itemized returned HTTP 404")
                 if not 200 <= response.status < 300:
                     raise ItemizedApiError(f"itemized returned HTTP {response.status}")
                 try:
@@ -215,6 +232,29 @@ class ItemizedClient:
                 "itemized returned an invalid items payload"
             ) from err
 
+    async def async_resolve_product(
+        self, query: str, limit: int = 10
+    ) -> ItemizedResolveResult:
+        """Resolve a product name into ranked candidates."""
+        params = urlencode({"q": query, "limit": limit})
+        payload = await self._async_request("GET", f"/api/resolve?{params}")
+        try:
+            return parse_resolve_result(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid resolve payload"
+            ) from err
+
+    async def async_get_product(self, product_id: int) -> ItemizedProductDetails:
+        """Return direct product state for an action target."""
+        payload = await self._async_request("GET", f"/api/products/{product_id}")
+        try:
+            return parse_product_details(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid product payload"
+            ) from err
+
     async def async_get_shopping_list(
         self,
     ) -> tuple[ItemizedShoppingListItem, ...]:
@@ -270,8 +310,26 @@ class ItemizedClient:
                 "itemized returned an invalid shopping list item payload"
             ) from err
 
-    async def async_delete_shopping_list_item(self, product_id: int) -> bool:
-        """Remove a product from the shopping list and report if it remains."""
+    async def async_pin_shopping_list_product(
+        self, product_id: int
+    ) -> ItemizedShoppingListItem:
+        """Pin an existing product to the shopping list by ID."""
+        payload = await self._async_request(
+            "POST",
+            "/api/shopping-list",
+            json_body={"product_id": product_id},
+        )
+        try:
+            return parse_shopping_list_item_response(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid shopping list item payload"
+            ) from err
+
+    async def async_delete_shopping_list_item(
+        self, product_id: int
+    ) -> ItemizedShoppingListRemoval:
+        """Remove a product from the shopping list and report its state."""
         payload = await self._async_request(
             "DELETE", f"/api/shopping-list/{product_id}"
         )
@@ -280,6 +338,66 @@ class ItemizedClient:
         except (TypeError, ValueError) as err:
             raise ItemizedApiError(
                 "itemized returned an invalid shopping list removal payload"
+            ) from err
+
+    async def async_consume_item(self, item_id: int) -> ItemizedConsumeResult:
+        """Consume one inventory item."""
+        payload = await self._async_request("POST", f"/api/items/{item_id}/consume")
+        try:
+            return parse_consume_result(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid consume payload"
+            ) from err
+
+    async def async_add_item(
+        self,
+        product_id: int,
+        quantity: int = 1,
+        location_id: int | None = None,
+        purchased_on_date: str | None = None,
+        due_on_date: str | None = None,
+        notes: str | None = None,
+    ) -> ItemizedAddItemsResult:
+        """Create stock for an existing product."""
+        body: dict[str, Any] = {"product_id": product_id, "quantity": quantity}
+        if location_id is not None:
+            body["location_id"] = location_id
+        if purchased_on_date is not None:
+            body["purchased_on_date"] = purchased_on_date
+        if due_on_date is not None:
+            body["due_on_date"] = due_on_date
+        if notes is not None:
+            body["notes"] = notes
+
+        payload = await self._async_request("POST", "/api/items", json_body=body)
+        try:
+            return parse_add_items_result(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid add items payload"
+            ) from err
+
+    async def async_print_product_label(self, product_id: int) -> ItemizedPrintResult:
+        """Print a label for a product."""
+        payload = await self._async_request(
+            "POST", f"/api/products/{product_id}/print-label"
+        )
+        try:
+            return parse_print_result(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid print payload"
+            ) from err
+
+    async def async_print_item_label(self, item_id: int) -> ItemizedPrintResult:
+        """Print a label for one inventory item."""
+        payload = await self._async_request("POST", f"/api/items/{item_id}/print-label")
+        try:
+            return parse_print_result(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid print payload"
             ) from err
 
 

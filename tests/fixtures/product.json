@@ -1,0 +1,59 @@
+{
+  "product": {
+    "id": 10,
+    "name": "Milk",
+    "category_id": 2,
+    "category_name": "Dairy",
+    "default_location_id": 1,
+    "default_location_name": "Kitchen",
+    "default_due_days": 7,
+    "label_print_mode": "per_item",
+    "minimum_value": 1,
+    "manually_added_to_shopping_list": false,
+    "in_stock_count": 2,
+    "next_due_on_date": "2026-12-02",
+    "next_location_name": "Kitchen > Fridge",
+    "on_shopping_list": false,
+    "low_stock": false,
+    "low_stock_amount": null,
+    "due_soon": true,
+    "overdue": false,
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z"
+  },
+  "variants": [],
+  "items": [
+    {
+      "id": 1001,
+      "product_id": 10,
+      "product_name": "Milk",
+      "variant_id": null,
+      "variant_name": "",
+      "location_id": 1,
+      "location_name": "Kitchen > Fridge",
+      "purchased_on_date": "2026-11-25",
+      "opened_on_date": null,
+      "due_on_date": "2026-12-02",
+      "consumed_on_date": null,
+      "notes": null,
+      "created_at": "2026-11-25T00:00:00Z",
+      "updated_at": "2026-11-25T00:00:00Z"
+    },
+    {
+      "id": 1004,
+      "product_id": 10,
+      "product_name": "Milk",
+      "variant_id": null,
+      "variant_name": "",
+      "location_id": 1,
+      "location_name": "Kitchen > Fridge",
+      "purchased_on_date": "2026-11-26",
+      "opened_on_date": null,
+      "due_on_date": "2026-12-03",
+      "consumed_on_date": null,
+      "notes": null,
+      "created_at": "2026-11-26T00:00:00Z",
+      "updated_at": "2026-11-26T00:00:00Z"
+    }
+  ]
+}

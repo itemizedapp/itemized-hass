@@ -22,6 +22,7 @@ REQUIRED_CAPABILITIES: Final[tuple[str, ...]] = (
 )
 
 CAPABILITY_ITEMS_LIST: Final = "items.list"
+CAPABILITY_PRODUCTS_RESOLVE: Final = "products.resolve"
 CAPABILITY_SHOPPING_LIST_READ: Final = "shopping_list.read"
 CAPABILITY_SHOPPING_LIST_CHECK: Final = "shopping_list.check"
 CAPABILITY_SHOPPING_LIST_ADD: Final = "shopping_list.add"

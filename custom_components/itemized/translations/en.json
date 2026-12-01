@@ -85,5 +85,178 @@
         "name": "Shopping list"
       }
     }
+  },
+  "services": {
+    "resolve_product": {
+      "name": "Resolve product",
+      "description": "Resolve a spoken or typed product name into ranked itemized candidates without changing inventory.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "The itemized server to use. Required when more than one itemized entry is loaded."
+        },
+        "query": {
+          "name": "Query",
+          "description": "The product name to resolve. Matching is exact, prefix, whole word, substring, then fuzzy."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The maximum number of ranked candidates to return."
+        }
+      }
+    },
+    "consume_item": {
+      "name": "Consume item",
+      "description": "Consume an inventory item for an exactly targeted product and refresh itemized state.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "The itemized server to use. Required when more than one itemized entry is loaded."
+        },
+        "name": {
+          "name": "Product name",
+          "description": "Exact product name. Mutually exclusive with product ID."
+        },
+        "product_id": {
+          "name": "Product ID",
+          "description": "Exact itemized product ID. Mutually exclusive with product name."
+        },
+        "item_id": {
+          "name": "Item ID",
+          "description": "Optional exact inventory item ID. Defaults to the product's next item to consume."
+        }
+      }
+    },
+    "add_item": {
+      "name": "Add item",
+      "description": "Add stock to an exactly targeted existing itemized product.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "The itemized server to use. Required when more than one itemized entry is loaded."
+        },
+        "name": {
+          "name": "Product name",
+          "description": "Exact product name. Mutually exclusive with product ID."
+        },
+        "product_id": {
+          "name": "Product ID",
+          "description": "Exact itemized product ID. Mutually exclusive with product name."
+        },
+        "quantity": {
+          "name": "Quantity",
+          "description": "Number of units to add. Defaults to one."
+        },
+        "location_id": {
+          "name": "Location ID",
+          "description": "Optional itemized location ID. Defaults to the product's location."
+        },
+        "due_on_date": {
+          "name": "Due date",
+          "description": "Optional due date. Defaults to the product's due-date calculation."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Optional notes stored on the created items."
+        }
+      }
+    },
+    "toggle_shopping_list": {
+      "name": "Toggle shopping list",
+      "description": "Add, remove, or toggle an exactly targeted product on the itemized shopping list.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "The itemized server to use. Required when more than one itemized entry is loaded."
+        },
+        "name": {
+          "name": "Product name",
+          "description": "Exact product name. Mutually exclusive with product ID. A new product is created only for an explicit add with no matches."
+        },
+        "product_id": {
+          "name": "Product ID",
+          "description": "Exact itemized product ID. Mutually exclusive with product name."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Add membership, remove membership, or toggle the current membership."
+        }
+      }
+    },
+    "print_label": {
+      "name": "Print label",
+      "description": "Print a product label or an exact item label without changing inventory.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "The itemized server to use. Required when more than one itemized entry is loaded."
+        },
+        "name": {
+          "name": "Product name",
+          "description": "Exact product name. Mutually exclusive with product ID."
+        },
+        "product_id": {
+          "name": "Product ID",
+          "description": "Exact itemized product ID. Mutually exclusive with product name."
+        },
+        "item_id": {
+          "name": "Item ID",
+          "description": "Optional exact inventory item ID. Prints an item label instead of a product label."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "capability_unavailable": {
+      "message": "The selected itemized server does not support {capability}."
+    },
+    "unknown_entry": {
+      "message": "The selected config entry is not an itemized entry."
+    },
+    "entry_not_loaded": {
+      "message": "The selected itemized config entry is not loaded."
+    },
+    "no_entry": {
+      "message": "No itemized config entry is loaded. Configure or load itemized first."
+    },
+    "multiple_entries": {
+      "message": "Multiple itemized config entries are loaded. Select one with config_entry_id."
+    },
+    "target_required": {
+      "message": "Provide exactly one of name or product_id."
+    },
+    "target_conflict": {
+      "message": "Provide only one of name or product_id."
+    },
+    "no_match": {
+      "message": "No itemized product exactly matches '{name}'."
+    },
+    "not_exact": {
+      "message": "No exact itemized product matches '{name}'. Resolve the product first and use product_id."
+    },
+    "ambiguous": {
+      "message": "Multiple itemized products match '{name}' exactly. Use product_id to choose one."
+    },
+    "out_of_stock": {
+      "message": "The itemized product '{name}' is out of stock."
+    },
+    "not_found": {
+      "message": "The requested itemized product or item was not found."
+    },
+    "api_validation_error": {
+      "message": "The itemized server rejected the request: {error}."
+    },
+    "auth_error": {
+      "message": "The itemized server rejected the API token."
+    },
+    "connection_error": {
+      "message": "Unable to connect to the itemized server."
+    },
+    "api_error": {
+      "message": "The itemized server returned an unexpected response."
+    },
+    "shopping_list_defaults_required": {
+      "message": "Unable to add '{name}' to the itemized shopping list: {error}. Set Default Category and Default Location in the integration's Configure options."
+    }
   }
 }

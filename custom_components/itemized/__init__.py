@@ -26,6 +26,10 @@ from .const import (
 )
 from .coordinator import ItemizedCoordinator, ItemizedShoppingListCoordinator
 from .models import IntegrationInfo
+from .services import (
+    async_register_services_for_entry,
+    async_unregister_services_for_entry,
+)
 
 PLATFORMS_LIST: tuple[Platform, ...] = tuple(
     Platform(platform) for platform in PLATFORMS
@@ -82,6 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ItemizedConfigEntry) -> 
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS_LIST)
+    async_register_services_for_entry(hass, entry)
 
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
@@ -91,6 +96,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ItemizedConfigEntry) ->
     """Unload an itemized config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS_LIST)
     if unloaded:
+        async_unregister_services_for_entry(hass, entry)
         entry.runtime_data = None  # type: ignore[assignment]
     return unloaded
 

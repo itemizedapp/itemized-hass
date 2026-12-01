@@ -1,4 +1,21 @@
 {
+  "services": {
+    "resolve_product": {
+      "service": "mdi:magnify-scan"
+    },
+    "consume_item": {
+      "service": "mdi:package-variant-remove"
+    },
+    "add_item": {
+      "service": "mdi:package-variant-plus"
+    },
+    "toggle_shopping_list": {
+      "service": "mdi:cart-plus"
+    },
+    "print_label": {
+      "service": "mdi:printer"
+    }
+  },
   "entity": {
     "sensor": {
       "due_soon": {

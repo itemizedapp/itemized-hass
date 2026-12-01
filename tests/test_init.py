@@ -2,15 +2,32 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+import custom_components.itemized.services as services_module
+from custom_components.itemized import async_unload_entry
 from custom_components.itemized.api import ItemizedClient
+from custom_components.itemized.const import (
+    CONF_API_TOKEN,
+    CONF_URL,
+    CONF_VERIFY_SSL,
+    DOMAIN,
+)
 from custom_components.itemized.coordinator import (
     ItemizedCoordinator,
     ItemizedShoppingListCoordinator,
 )
-from tests.helpers import BASE_URL, load_json_fixture, register_api_mocks
+from custom_components.itemized.services import SERVICES
+from tests.helpers import (
+    API_TOKEN,
+    BASE_URL,
+    load_json_fixture,
+    register_api_mocks,
+)
 
 SENSOR_ENTITY_IDS = {
     "sensor.itemized_due_soon",
@@ -184,3 +201,134 @@ async def test_setup_without_shopping_list_capability(
     assert "calendar.itemized_expirations" in hass.states.async_entity_ids("calendar")
     paths = [str(call[1]).removeprefix(BASE_URL) for call in aioclient_mock.mock_calls]
     assert paths == ["/api/integrations", "/api/summary"]
+
+
+async def test_setup_without_resolve_capability(
+    hass, aioclient_mock, mock_config_entry
+) -> None:
+    """A server without products.resolve still loads existing platforms."""
+    integrations = load_json_fixture("integrations.json")
+    integrations["capabilities"]["products.resolve"] = False
+    aioclient_mock.get(f"{BASE_URL}/api/integrations", json=integrations)
+    aioclient_mock.get(
+        f"{BASE_URL}/api/summary", json=load_json_fixture("summary.json")
+    )
+    aioclient_mock.get(
+        f"{BASE_URL}/api/shopping-list",
+        json=load_json_fixture("shopping_list.json"),
+    )
+    mock_config_entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert (
+        mock_config_entry.runtime_data.integration.capabilities["products.resolve"]
+        is False
+    )
+    assert "calendar.itemized_expirations" in hass.states.async_entity_ids("calendar")
+    assert "todo.itemized_shopping_list" in hass.states.async_entity_ids("todo")
+    assert SENSOR_ENTITY_IDS <= set(hass.states.async_entity_ids("sensor"))
+    paths = [str(call[1]).removeprefix(BASE_URL) for call in aioclient_mock.mock_calls]
+    assert paths == ["/api/integrations", "/api/summary", "/api/shopping-list"]
+    assert not any(path.startswith("/api/resolve") for path in paths)
+
+
+def _second_entry() -> MockConfigEntry:
+    """Return a second itemized entry for the same test server."""
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title=f"{BASE_URL} second",
+        unique_id=f"{BASE_URL}#second",
+        data={
+            CONF_URL: BASE_URL,
+            CONF_API_TOKEN: API_TOKEN,
+            CONF_VERIFY_SSL: True,
+        },
+    )
+
+
+async def _setup_extra_entry(hass, aioclient_mock, entry) -> None:
+    """Register mocks and set up another itemized entry."""
+    register_api_mocks(aioclient_mock)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_services_register_once_for_multiple_entries(
+    hass, aioclient_mock, mock_config_entry, monkeypatch
+) -> None:
+    """All five actions register once when the first entry is set up."""
+    calls: list[int] = []
+    original = services_module._async_register_services
+
+    def counting_register(hass) -> None:
+        calls.append(1)
+        original(hass)
+
+    monkeypatch.setattr(services_module, "_async_register_services", counting_register)
+    await _setup_extra_entry(hass, aioclient_mock, mock_config_entry)
+    await _setup_extra_entry(hass, aioclient_mock, _second_entry())
+
+    assert len(calls) == 1
+    assert set(SERVICES) <= hass.services.async_services()[DOMAIN].keys()
+    assert hass.data[DOMAIN] == {
+        entry.entry_id
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+    }
+
+
+async def test_services_remain_until_last_entry_unloads(
+    hass, aioclient_mock, mock_config_entry
+) -> None:
+    """Actions survive a partial unload and are removed after the last one."""
+    second = _second_entry()
+    await _setup_extra_entry(hass, aioclient_mock, mock_config_entry)
+    await _setup_extra_entry(hass, aioclient_mock, second)
+
+    assert await hass.config_entries.async_unload(second.entry_id)
+    await hass.async_block_till_done()
+
+    assert set(SERVICES) <= hass.services.async_services()[DOMAIN].keys()
+    assert hass.data[DOMAIN] == {mock_config_entry.entry_id}
+
+    assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    for service in SERVICES:
+        assert not hass.services.has_service(DOMAIN, service)
+    assert DOMAIN not in hass.data
+
+
+async def test_failed_unload_preserves_service_registration(
+    hass, aioclient_mock, mock_config_entry, monkeypatch
+) -> None:
+    """A failed platform unload keeps tracked entries and actions intact."""
+    await _setup_extra_entry(hass, aioclient_mock, mock_config_entry)
+    monkeypatch.setattr(
+        hass.config_entries,
+        "async_unload_platforms",
+        AsyncMock(return_value=False),
+    )
+
+    assert await async_unload_entry(hass, mock_config_entry) is False
+
+    assert mock_config_entry.entry_id in hass.data[DOMAIN]
+    for service in SERVICES:
+        assert hass.services.has_service(DOMAIN, service)
+
+
+async def test_reload_restores_actions(hass, aioclient_mock, mock_config_entry) -> None:
+    """Reloading the only entry leaves the actions available afterward."""
+    await _setup_extra_entry(hass, aioclient_mock, mock_config_entry)
+
+    await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    for service in SERVICES:
+        assert hass.services.has_service(DOMAIN, service)
+    assert hass.data[DOMAIN] == {mock_config_entry.entry_id}

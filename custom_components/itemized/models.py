@@ -30,6 +30,12 @@ def _require_str(value: Any, name: str) -> str:
     return value
 
 
+def _require_text(value: Any, name: str) -> str:
+    if not isinstance(value, str):
+        raise _InvalidPayload(f"{name} must be a string")
+    return value
+
+
 def _require_int(value: Any, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise _InvalidPayload(f"{name} must be an integer")
@@ -156,6 +162,85 @@ class ItemizedShoppingListItem:
     checked: bool
     on_shopping_list: bool
     low_stock: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedResolveCandidate:
+    """A ranked product-name resolution candidate."""
+
+    product_id: int
+    name: str
+    match_type: str
+    in_stock_count: int
+    next_item_id: int | None
+    next_due_on_date: str | None
+    on_shopping_list: bool
+    manually_added_to_shopping_list: bool
+    low_stock: bool
+    low_stock_amount: int | None
+    minimum_value: int | None
+    category_id: int
+    category_name: str
+    default_location_id: int
+    default_location_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedResolveResult:
+    """A read-only product-name resolution response."""
+
+    query: str
+    exact_match: bool
+    ambiguous: bool
+    candidates: tuple[ItemizedResolveCandidate, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedProductDetails:
+    """Direct product state used as an action target."""
+
+    product_id: int
+    name: str
+    in_stock_count: int
+    next_item_id: int | None
+    next_due_on_date: str | None
+    on_shopping_list: bool
+    manually_added_to_shopping_list: bool
+    low_stock: bool
+    low_stock_amount: int | None
+    minimum_value: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedConsumeResult:
+    """The outcome of consuming one item."""
+
+    item_id: int
+    already_consumed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedAddItemsResult:
+    """The items created by an add-stock request."""
+
+    item_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedPrintResult:
+    """The outcome of a label printing request."""
+
+    ok: bool
+    print_warnings: tuple[str, ...]
+    pdf_urls: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedShoppingListRemoval:
+    """The remaining shopping-list state after a removal."""
+
+    still_on_list: bool
+    reason: str | None
 
 
 def parse_integration_info(payload: Any) -> IntegrationInfo:
@@ -325,11 +410,147 @@ def parse_shopping_list_item_response(payload: Any) -> ItemizedShoppingListItem:
     return _parse_shopping_list_item(data.get("item"))
 
 
-def parse_shopping_list_removal(payload: Any) -> bool:
-    """Parse a shopping-list removal response and return ``still_on_list``."""
+def parse_shopping_list_removal(payload: Any) -> ItemizedShoppingListRemoval:
+    """Parse a shopping-list removal response."""
     data = _require_mapping(payload, "shopping list removal response")
     if not _require_bool(data.get("ok"), "shopping list removal ok"):
         raise _InvalidPayload("shopping list removal was not successful")
-    return _require_bool(
-        data.get("still_on_list"), "shopping list removal still_on_list"
+    return ItemizedShoppingListRemoval(
+        still_on_list=_require_bool(
+            data.get("still_on_list"), "shopping list removal still_on_list"
+        ),
+        reason=_optional_str(data.get("reason"), "shopping list removal reason"),
+    )
+
+
+def _parse_resolve_candidate(payload: Any) -> ItemizedResolveCandidate:
+    data = _require_mapping(payload, "resolve candidate")
+    return ItemizedResolveCandidate(
+        product_id=_require_int(data.get("product_id"), "candidate product_id"),
+        name=_require_str(data.get("name"), "candidate name"),
+        match_type=_require_str(data.get("match_type"), "candidate match_type"),
+        in_stock_count=_require_count(
+            data.get("in_stock_count"), "candidate in_stock_count"
+        ),
+        next_item_id=_optional_int(data.get("next_item_id"), "candidate next_item_id"),
+        next_due_on_date=_optional_str(
+            data.get("next_due_on_date"), "candidate next_due_on_date"
+        ),
+        on_shopping_list=_require_bool(
+            data.get("on_shopping_list"), "candidate on_shopping_list"
+        ),
+        manually_added_to_shopping_list=_require_bool(
+            data.get("manually_added_to_shopping_list"),
+            "candidate manually_added_to_shopping_list",
+        ),
+        low_stock=_require_bool(data.get("low_stock"), "candidate low_stock"),
+        low_stock_amount=_optional_count(
+            data.get("low_stock_amount"), "candidate low_stock_amount"
+        ),
+        minimum_value=_optional_int(
+            data.get("minimum_value"), "candidate minimum_value"
+        ),
+        category_id=_require_int(data.get("category_id"), "candidate category_id"),
+        category_name=_require_text(
+            data.get("category_name"), "candidate category_name"
+        ),
+        default_location_id=_require_int(
+            data.get("default_location_id"), "candidate default_location_id"
+        ),
+        default_location_name=_require_text(
+            data.get("default_location_name"), "candidate default_location_name"
+        ),
+    )
+
+
+def parse_resolve_result(payload: Any) -> ItemizedResolveResult:
+    """Parse the ``GET /api/resolve`` payload."""
+    data = _require_mapping(payload, "resolve response")
+    return ItemizedResolveResult(
+        query=_require_str(data.get("query"), "resolve query"),
+        exact_match=_require_bool(data.get("exact_match"), "resolve exact_match"),
+        ambiguous=_require_bool(data.get("ambiguous"), "resolve ambiguous"),
+        candidates=tuple(
+            _parse_resolve_candidate(item)
+            for item in _require_list(data.get("candidates"), "resolve candidates")
+        ),
+    )
+
+
+def parse_product_details(payload: Any) -> ItemizedProductDetails:
+    """Parse a ``GET /api/products/{id}`` payload for action targeting."""
+    data = _require_mapping(payload, "product response")
+    product = _require_mapping(data.get("product"), "product")
+    items = _require_list(data.get("items"), "product items")
+
+    next_item_id: int | None = None
+    if items:
+        first_item = _require_mapping(items[0], "product item")
+        next_item_id = _require_int(first_item.get("id"), "product item id")
+
+    return ItemizedProductDetails(
+        product_id=_require_int(product.get("id"), "product id"),
+        name=_require_str(product.get("name"), "product name"),
+        in_stock_count=_require_count(
+            product.get("in_stock_count"), "product in_stock_count"
+        ),
+        next_item_id=next_item_id,
+        next_due_on_date=_optional_str(
+            product.get("next_due_on_date"), "product next_due_on_date"
+        ),
+        on_shopping_list=_require_bool(
+            product.get("on_shopping_list"), "product on_shopping_list"
+        ),
+        manually_added_to_shopping_list=_require_bool(
+            product.get("manually_added_to_shopping_list"),
+            "product manually_added_to_shopping_list",
+        ),
+        low_stock=_require_bool(product.get("low_stock"), "product low_stock"),
+        low_stock_amount=_optional_count(
+            product.get("low_stock_amount"), "product low_stock_amount"
+        ),
+        minimum_value=_optional_int(
+            product.get("minimum_value"), "product minimum_value"
+        ),
+    )
+
+
+def parse_consume_result(payload: Any) -> ItemizedConsumeResult:
+    """Parse a ``POST /api/items/{id}/consume`` payload."""
+    data = _require_mapping(payload, "consume response")
+    item = _require_mapping(data.get("item"), "consume item")
+    return ItemizedConsumeResult(
+        item_id=_require_int(item.get("id"), "consume item id"),
+        already_consumed=_require_bool(
+            data.get("already_consumed"), "consume already_consumed"
+        ),
+    )
+
+
+def parse_add_items_result(payload: Any) -> ItemizedAddItemsResult:
+    """Parse a ``POST /api/items`` payload and return the created item IDs."""
+    data = _require_mapping(payload, "add items response")
+    return ItemizedAddItemsResult(
+        item_ids=tuple(
+            _require_int(_require_mapping(item, "add item").get("id"), "add item id")
+            for item in _require_list(data.get("items"), "add items")
+        )
+    )
+
+
+def _parse_string_collection(value: Any, name: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    return tuple(_require_text(item, name) for item in _require_list(value, name))
+
+
+def parse_print_result(payload: Any) -> ItemizedPrintResult:
+    """Parse a product or item label printing payload."""
+    data = _require_mapping(payload, "print response")
+    return ItemizedPrintResult(
+        ok=_require_bool(data.get("ok"), "print ok"),
+        print_warnings=_parse_string_collection(
+            data.get("print_warnings"), "print print_warnings"
+        ),
+        pdf_urls=_parse_string_collection(data.get("pdf_urls"), "print pdf_urls"),
     )

@@ -1,0 +1,24 @@
+{
+  "query": "Milk",
+  "exact_match": true,
+  "ambiguous": false,
+  "candidates": [
+    {
+      "product_id": 10,
+      "name": "Milk",
+      "match_type": "exact",
+      "in_stock_count": 2,
+      "next_item_id": 1001,
+      "next_due_on_date": "2026-12-02",
+      "on_shopping_list": false,
+      "manually_added_to_shopping_list": false,
+      "low_stock": false,
+      "low_stock_amount": null,
+      "minimum_value": 1,
+      "category_id": 2,
+      "category_name": "Dairy",
+      "default_location_id": 1,
+      "default_location_name": "Kitchen"
+    }
+  ]
+}

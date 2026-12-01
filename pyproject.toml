@@ -27,6 +27,7 @@ packages = ["custom_components", "custom_components.itemized"]
 "custom_components.itemized" = [
   "manifest.json",
   "icons.json",
+  "services.yaml",
   "strings.json",
   "translations/*.json",
   "brand/*.png",

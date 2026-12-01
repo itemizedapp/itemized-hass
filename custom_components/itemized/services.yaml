@@ -1,0 +1,199 @@
+resolve_product:
+  name: Resolve product
+  description: Resolve a spoken or typed product name into ranked itemized candidates without changing inventory.
+  response:
+    optional: true
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: The itemized server to use. Required when more than one itemized entry is loaded.
+      required: false
+      selector:
+        config_entry:
+          integration: itemized
+    query:
+      name: Query
+      description: The product name to resolve. Matching is exact, prefix, whole word, substring, then fuzzy.
+      required: true
+      selector:
+        text:
+    limit:
+      name: Limit
+      description: The maximum number of ranked candidates to return.
+      required: false
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50
+          mode: box
+
+consume_item:
+  name: Consume item
+  description: Consume an inventory item for an exactly targeted product and refresh itemized state.
+  response:
+    optional: true
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: The itemized server to use. Required when more than one itemized entry is loaded.
+      required: false
+      selector:
+        config_entry:
+          integration: itemized
+    name:
+      name: Product name
+      description: Exact product name. Mutually exclusive with product ID.
+      required: false
+      selector:
+        text:
+    product_id:
+      name: Product ID
+      description: Exact itemized product ID. Mutually exclusive with product name.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    item_id:
+      name: Item ID
+      description: Optional exact inventory item ID. Defaults to the product's next item to consume.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+
+add_item:
+  name: Add item
+  description: Add stock to an exactly targeted existing itemized product.
+  response:
+    optional: true
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: The itemized server to use. Required when more than one itemized entry is loaded.
+      required: false
+      selector:
+        config_entry:
+          integration: itemized
+    name:
+      name: Product name
+      description: Exact product name. Mutually exclusive with product ID.
+      required: false
+      selector:
+        text:
+    product_id:
+      name: Product ID
+      description: Exact itemized product ID. Mutually exclusive with product name.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    quantity:
+      name: Quantity
+      description: Number of units to add. Defaults to one.
+      required: false
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 500
+          mode: box
+    location_id:
+      name: Location ID
+      description: Optional itemized location ID. Defaults to the product's location.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    due_on_date:
+      name: Due date
+      description: Optional due date. Defaults to the product's due-date calculation.
+      required: false
+      selector:
+        date:
+    notes:
+      name: Notes
+      description: Optional notes stored on the created items.
+      required: false
+      selector:
+        text:
+          multiline: true
+
+toggle_shopping_list:
+  name: Toggle shopping list
+  description: Add, remove, or toggle an exactly targeted product on the itemized shopping list.
+  response:
+    optional: true
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: The itemized server to use. Required when more than one itemized entry is loaded.
+      required: false
+      selector:
+        config_entry:
+          integration: itemized
+    name:
+      name: Product name
+      description: Exact product name. Mutually exclusive with product ID. A new product is created only for an explicit add with no matches.
+      required: false
+      selector:
+        text:
+    product_id:
+      name: Product ID
+      description: Exact itemized product ID. Mutually exclusive with product name.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    action:
+      name: Action
+      description: Add membership, remove membership, or toggle the current membership.
+      required: false
+      default: toggle
+      selector:
+        select:
+          options:
+            - add
+            - remove
+            - toggle
+
+print_label:
+  name: Print label
+  description: Print a product label or an exact item label without changing inventory.
+  response:
+    optional: true
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: The itemized server to use. Required when more than one itemized entry is loaded.
+      required: false
+      selector:
+        config_entry:
+          integration: itemized
+    name:
+      name: Product name
+      description: Exact product name. Mutually exclusive with product ID.
+      required: false
+      selector:
+        text:
+    product_id:
+      name: Product ID
+      description: Exact itemized product ID. Mutually exclusive with product name.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    item_id:
+      name: Item ID
+      description: Optional exact inventory item ID. Prints an item label instead of a product label.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
