@@ -112,3 +112,10 @@ When a shopping-list mutation fails because of rejected credentials, an unreacha
 #### Scenario: Mutation request fails
 - **WHEN** a shopping-list create, update, or delete request is rejected or cannot reach the server
 - **THEN** the todo action raises a Home Assistant error and the previously loaded shopping-list entries remain available
+
+### Requirement: Real-time shopping-list event refresh
+When the connected server supports `events.stream`, the shopping-list coordinator SHALL request a debounced refresh whenever `GET /api/events` emits a `shopping_list.changed` or `inventory.changed` event, while retaining scheduled polling as fallback.
+
+#### Scenario: Shopping list updates immediately after UI edit
+- **WHEN** a user checks off or adds an item in the itemized web UI and `GET /api/events` emits `shopping_list.changed`
+- **THEN** the shopping-list coordinator refreshes `GET /api/shopping-list` immediately and updates `todo.itemized_shopping_list` without waiting for the polling interval
