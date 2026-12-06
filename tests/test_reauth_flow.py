@@ -142,6 +142,10 @@ async def test_reauth_browser_pairing_for_local_app_uses_app_panel_links(
     assert result["description_placeholders"]["url"] == (
         "/app/727c692a_itemized/pair/REAU-2345"
     )
+    assert result["description_placeholders"]["approve_link"] == (
+        '<a href="/app/727c692a_itemized/pair/REAU-2345" target="_blank">'
+        "Approve in Itemized</a>"
+    )
 
     await hass.async_block_till_done(wait_background_tasks=True)
     result = await hass.config_entries.flow.async_configure(result["flow_id"])

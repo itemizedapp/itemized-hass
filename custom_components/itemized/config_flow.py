@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import time
 from collections.abc import Mapping
 from typing import Any
@@ -281,13 +282,17 @@ class ItemizedConfigFlow(ConfigFlow, domain=DOMAIN):
             )
 
         if not self._pairing_task.done():
+            approval_url = self._approval_url(session.user_code)
+            pair_entry_url = self._pair_entry_url()
             return self.async_show_progress(
                 step_id="pair",
                 progress_action="wait_for_pairing",
                 description_placeholders={
                     "code": session.user_code,
-                    "url": self._approval_url(session.user_code),
-                    "pair_url": self._pair_entry_url(),
+                    "url": approval_url,
+                    "pair_url": pair_entry_url,
+                    "approve_link": _new_tab_link(approval_url, "Approve in Itemized"),
+                    "pair_link": _new_tab_link(pair_entry_url, "Pair"),
                 },
                 progress_task=self._pairing_task,
             )
@@ -712,6 +717,14 @@ class ItemizedOptionsFlow(OptionsFlow):
                 verify_ssl=entry.data.get(CONF_VERIFY_SSL, True),
             ),
         )
+
+
+def _new_tab_link(url: str, label: str) -> str:
+    """Render an HTML anchor tag that opens in a new browser tab."""
+    return (
+        f'<a href="{html.escape(url, quote=True)}" target="_blank">'
+        f"{html.escape(label)}</a>"
+    )
 
 
 def _error_for(err: Exception) -> str:

@@ -94,7 +94,7 @@
       }
     },
     "progress": {
-      "wait_for_pairing": "Open [Approve in Itemized]({url}) and approve code **{code}** (or visit [Pair]({pair_url}) and enter **{code}**).\n\nWaiting for approval..."
+      "wait_for_pairing": "Open {approve_link} and approve code `{code}` (or visit {pair_link} and enter `{code}`).\n\nWaiting for approval..."
     },
     "error": {
       "invalid_url": "Enter a valid HTTP or HTTPS server URL.",

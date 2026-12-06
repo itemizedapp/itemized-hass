@@ -191,6 +191,11 @@ async def test_local_app_detected_and_paired_via_browser(
         "code": "ABCD-2345",
         "url": "/app/727c692a_itemized/pair/ABCD-2345",
         "pair_url": "/app/727c692a_itemized/pair",
+        "approve_link": (
+            '<a href="/app/727c692a_itemized/pair/ABCD-2345" target="_blank">'
+            "Approve in Itemized</a>"
+        ),
+        "pair_link": ('<a href="/app/727c692a_itemized/pair" target="_blank">Pair</a>'),
     }
 
     await hass.async_block_till_done(wait_background_tasks=True)

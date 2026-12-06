@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "itemized-hass"
-version = "1.0.0"
+version = "1.0.1"
 description = "Home Assistant custom integration for self-hosted itemized inventory servers"
 readme = "README.md"
 requires-python = ">=3.13"
