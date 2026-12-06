@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
@@ -18,6 +19,7 @@ from .api import (
     ItemizedConnectionError,
 )
 from .const import (
+    CAPABILITY_EVENTS_STREAM,
     CAPABILITY_SHOPPING_LIST_READ,
     CONF_API_TOKEN,
     CONF_URL,
@@ -25,6 +27,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import ItemizedCoordinator, ItemizedShoppingListCoordinator
+from .events import ItemizedEventStream
 from .models import IntegrationInfo
 from .services import (
     async_register_services_for_entry,
@@ -44,6 +47,7 @@ class ItemizedRuntimeData:
     coordinator: ItemizedCoordinator
     shopping_list_coordinator: ItemizedShoppingListCoordinator | None
     integration: IntegrationInfo
+    event_stream: ItemizedEventStream | None = None
 
 
 type ItemizedConfigEntry = ConfigEntry[ItemizedRuntimeData]
@@ -51,10 +55,13 @@ type ItemizedConfigEntry = ConfigEntry[ItemizedRuntimeData]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ItemizedConfigEntry) -> bool:
     """Set up itemized from a config entry."""
+    session = async_get_clientsession(
+        hass, verify_ssl=entry.data.get(CONF_VERIFY_SSL, True)
+    )
     client = ItemizedClient(
         entry.data[CONF_URL],
         entry.data[CONF_API_TOKEN],
-        async_get_clientsession(hass, verify_ssl=entry.data.get(CONF_VERIFY_SSL, True)),
+        session,
     )
 
     try:
@@ -78,15 +85,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: ItemizedConfigEntry) -> 
         )
         await shopping_list_coordinator.async_config_entry_first_refresh()
 
+    event_stream: ItemizedEventStream | None = None
+    if integration.capabilities.get(CAPABILITY_EVENTS_STREAM, False):
+
+        async def _handle_sse_events(_events: frozenset[str]) -> None:
+            refreshes = [coordinator.async_request_refresh()]
+            if shopping_list_coordinator is not None:
+                refreshes.append(shopping_list_coordinator.async_request_refresh())
+            await asyncio.gather(*refreshes)
+
+        event_stream = ItemizedEventStream(
+            hass,
+            entry,
+            base_url=entry.data[CONF_URL],
+            api_token=entry.data[CONF_API_TOKEN],
+            session=session,
+            on_events=_handle_sse_events,
+        )
+
     entry.runtime_data = ItemizedRuntimeData(
         client=client,
         coordinator=coordinator,
         shopping_list_coordinator=shopping_list_coordinator,
         integration=integration,
+        event_stream=event_stream,
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS_LIST)
     async_register_services_for_entry(hass, entry)
+    if event_stream is not None:
+        event_stream.start()
 
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
@@ -96,6 +124,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ItemizedConfigEntry) ->
     """Unload an itemized config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS_LIST)
     if unloaded:
+        runtime_data: ItemizedRuntimeData | None = getattr(entry, "runtime_data", None)
+        if runtime_data is not None and runtime_data.event_stream is not None:
+            await runtime_data.event_stream.async_stop()
         async_unregister_services_for_entry(hass, entry)
         entry.runtime_data = None  # type: ignore[assignment]
     return unloaded

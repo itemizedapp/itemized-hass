@@ -69,8 +69,18 @@ def test_services_yaml_selectors_and_defaults() -> None:
         "select": {"options": ["add", "remove", "toggle"]}
     }
 
-    for action in ("consume_item", "print_label"):
+    for action in ("consume_item", "print_label", "snooze_item"):
         assert services[action]["fields"]["item_id"]["selector"]["number"]["min"] == 1
+
+    snooze = services["snooze_item"]["fields"]
+    assert snooze["days"]["default"] == 7
+    assert snooze["days"]["selector"]["number"] == {
+        "min": 1,
+        "max": 365,
+        "mode": "box",
+    }
+    assert snooze["all_overdue"]["default"] is False
+    assert snooze["all_overdue"]["selector"] == {"boolean": None}
 
 
 def test_strings_and_english_translation_parity() -> None:
@@ -102,6 +112,7 @@ def test_exception_translation_placeholders() -> None:
         "not_exact": {"name"},
         "ambiguous": {"name"},
         "out_of_stock": {"name"},
+        "no_overdue_items": {"name"},
         "api_validation_error": {"error"},
         "shopping_list_defaults_required": {"name", "error"},
     }
@@ -133,3 +144,25 @@ def test_services_yaml_is_packaged() -> None:
         "custom_components.itemized"
     ]
     assert "services.yaml" in package_data
+
+
+def test_hacs_default_and_manifest_metadata() -> None:
+    """Repository contains valid HACS Default metadata, manifest, and brand icons."""
+    root = COMPONENT.parent.parent
+    hacs = json.loads((root / "hacs.json").read_text())
+    manifest = json.loads((COMPONENT / "manifest.json").read_text())
+
+    assert hacs["name"] == "Itemized"
+    assert hacs["render_readme"] is True
+    assert hacs["homeassistant"]
+    assert manifest["domain"] == "itemized"
+    assert manifest["name"] == "Itemized"
+    assert manifest["config_flow"] is True
+    assert manifest["iot_class"] == "local_push"
+    assert manifest["documentation"]
+    assert manifest["issue_tracker"]
+    assert manifest["codeowners"]
+    assert (COMPONENT / "brand" / "icon.png").is_file()
+    assert (COMPONENT / "brand" / "icon@2x.png").is_file()
+    assert (root / "README.md").is_file()
+    assert (root / "LICENSE").is_file()

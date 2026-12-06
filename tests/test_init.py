@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -12,6 +13,7 @@ import custom_components.itemized.services as services_module
 from custom_components.itemized import async_unload_entry
 from custom_components.itemized.api import ItemizedClient
 from custom_components.itemized.const import (
+    CONF_ADDON_SLUG,
     CONF_API_TOKEN,
     CONF_URL,
     CONF_VERIFY_SSL,
@@ -332,3 +334,41 @@ async def test_reload_restores_actions(hass, aioclient_mock, mock_config_entry) 
     for service in SERVICES:
         assert hass.services.has_service(DOMAIN, service)
     assert hass.data[DOMAIN] == {mock_config_entry.entry_id}
+
+
+async def test_device_configuration_url_external_and_local_app(
+    hass, aioclient_mock, mock_config_entry
+) -> None:
+    """Device configuration_url uses homeassistant://app/<slug> when slug is set."""
+    register_api_mocks(aioclient_mock)
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    dev_reg = dr.async_get(hass)
+    ext_device = dev_reg.async_get_device(
+        identifiers={(DOMAIN, mock_config_entry.entry_id)}
+    )
+    assert ext_device is not None
+    assert ext_device.configuration_url == BASE_URL
+
+    app_url = "http://727c692a-itemized:8080"
+    app_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Itemized",
+        unique_id=app_url,
+        data={
+            CONF_URL: app_url,
+            CONF_API_TOKEN: API_TOKEN,
+            CONF_VERIFY_SSL: False,
+            CONF_ADDON_SLUG: "727c692a_itemized",
+        },
+    )
+    register_api_mocks(aioclient_mock, base_url=app_url)
+    app_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(app_entry.entry_id)
+    await hass.async_block_till_done()
+
+    app_device = dev_reg.async_get_device(identifiers={(DOMAIN, app_entry.entry_id)})
+    assert app_device is not None
+    assert app_device.configuration_url == "homeassistant://app/727c692a_itemized"

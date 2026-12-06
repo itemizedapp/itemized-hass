@@ -209,6 +209,27 @@ class ItemizedProductDetails:
     low_stock: bool
     low_stock_amount: int | None
     minimum_value: int | None
+    in_stock_item_ids: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedPairingSession:
+    """Browser pairing session returned by ``POST /api/auth/pairing``."""
+
+    user_code: str
+    poll_secret: str
+    verification_path: str
+    expires_in: int
+    interval: int
+
+
+@dataclass(frozen=True, slots=True)
+class ItemizedPairingPollResult:
+    """Status returned by ``POST /api/auth/pairing/poll``."""
+
+    status: str
+    token: str | None
+    token_name: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,9 +505,14 @@ def parse_product_details(payload: Any) -> ItemizedProductDetails:
     items = _require_list(data.get("items"), "product items")
 
     next_item_id: int | None = None
-    if items:
-        first_item = _require_mapping(items[0], "product item")
-        next_item_id = _require_int(first_item.get("id"), "product item id")
+    in_stock_item_ids: list[int] = []
+    for index, raw_item in enumerate(items):
+        item_map = _require_mapping(raw_item, "product item")
+        item_id = _require_int(item_map.get("id"), "product item id")
+        if index == 0:
+            next_item_id = item_id
+        if item_map.get("consumed_on_date") is None:
+            in_stock_item_ids.append(item_id)
 
     return ItemizedProductDetails(
         product_id=_require_int(product.get("id"), "product id"),
@@ -512,6 +538,7 @@ def parse_product_details(payload: Any) -> ItemizedProductDetails:
         minimum_value=_optional_int(
             product.get("minimum_value"), "product minimum_value"
         ),
+        in_stock_item_ids=tuple(in_stock_item_ids),
     )
 
 
@@ -553,4 +580,64 @@ def parse_print_result(payload: Any) -> ItemizedPrintResult:
             data.get("print_warnings"), "print print_warnings"
         ),
         pdf_urls=_parse_string_collection(data.get("pdf_urls"), "print pdf_urls"),
+    )
+
+
+def parse_pairing_session(payload: Any) -> ItemizedPairingSession:
+    """Parse the ``POST /api/auth/pairing`` payload."""
+    data = _require_mapping(payload, "pairing session")
+    user_code = _require_str(data.get("user_code"), "pairing user_code")
+    poll_secret = _require_str(data.get("poll_secret"), "pairing poll_secret")
+    verification_path = (
+        _optional_str(data.get("verification_path"), "pairing verification_path")
+        or f"/pair/{user_code}"
+    )
+    expires_in = _require_int(data.get("expires_in"), "pairing expires_in")
+    if expires_in <= 0:
+        raise _InvalidPayload("pairing expires_in must be positive")
+    interval = _require_count(data.get("interval"), "pairing interval")
+    return ItemizedPairingSession(
+        user_code=user_code,
+        poll_secret=poll_secret,
+        verification_path=verification_path,
+        expires_in=expires_in,
+        interval=interval,
+    )
+
+
+def parse_pairing_poll(payload: Any) -> ItemizedPairingPollResult:
+    """Parse the ``POST /api/auth/pairing/poll`` payload."""
+    data = _require_mapping(payload, "pairing poll")
+    status = _require_str(data.get("status"), "pairing status")
+    if status not in ("pending", "approved", "denied", "expired"):
+        raise _InvalidPayload(f"unexpected pairing status: {status}")
+    token = _optional_str(data.get("token"), "pairing token")
+    if status == "approved" and not token:
+        raise _InvalidPayload("approved pairing response must include token")
+    token_name = _optional_str(data.get("token_name"), "pairing token_name")
+    return ItemizedPairingPollResult(
+        status=status,
+        token=token,
+        token_name=token_name,
+    )
+
+
+def parse_item_response(payload: Any) -> ItemizedItem:
+    """Parse a single-item response envelope such as ``PATCH /api/items/{id}``."""
+    data = _require_mapping(payload, "item response")
+    item = _require_mapping(data.get("item"), "item")
+    raw_status = item.get("status")
+    if raw_status is None:
+        status = "consumed" if item.get("consumed_on_date") is not None else "in_stock"
+    else:
+        status = _require_str(raw_status, "item status")
+
+    raw_location = _optional_str(item.get("location_name"), "item location_name")
+    return ItemizedItem(
+        id=_require_int(item.get("id"), "item id"),
+        product_id=_require_int(item.get("product_id"), "item product_id"),
+        product_name=_require_text(item.get("product_name", ""), "item product_name"),
+        location_name=raw_location or None,
+        status=status,
+        due_on_date=_optional_str(item.get("due_on_date"), "item due_on_date"),
     )

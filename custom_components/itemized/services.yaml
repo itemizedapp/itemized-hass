@@ -187,3 +187,54 @@ print_label:
         number:
           min: 1
           mode: box
+
+snooze_item:
+  name: Snooze item
+  description: Advance the due date for an inventory item or all overdue units of an exactly targeted product.
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: The itemized server to use. Required when more than one itemized entry is loaded.
+      required: false
+      selector:
+        config_entry:
+          integration: itemized
+    name:
+      name: Product name
+      description: Exact product name. Mutually exclusive with product ID.
+      required: false
+      selector:
+        text:
+    product_id:
+      name: Product ID
+      description: Exact itemized product ID. Mutually exclusive with product name.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    item_id:
+      name: Item ID
+      description: Optional exact inventory item ID. Defaults to the product's next in-stock item.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    days:
+      name: Days
+      description: Number of days from today to set the new due date.
+      required: false
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 365
+          mode: box
+    all_overdue:
+      name: All overdue
+      description: Snooze every overdue in-stock unit of the targeted product instead of a single item.
+      required: false
+      default: false
+      selector:
+        boolean:

@@ -1,0 +1,91 @@
+blueprint:
+  name: Itemized shopping reminder
+  description: >-
+    Notify a person when they enter a store zone while items are on the
+    itemized shopping list, powered directly by the itemized-hass shopping list
+    sensor.
+  domain: automation
+  input:
+    person:
+      name: Person
+      description: The person whose zone entry should trigger the reminder.
+      selector:
+        entity:
+          domain: person
+    zone:
+      name: Store zone
+      description: The zone to watch for this person entering.
+      selector:
+        entity:
+          domain: zone
+    shopping_list_sensor:
+      name: Shopping list sensor
+      description: The Itemized Shopping list sensor entity.
+      selector:
+        entity:
+          domain: sensor
+          integration: itemized
+    notify_action:
+      name: Notification action
+      description: >-
+        The full action shown in Developer Tools -> Actions, including the
+        notify. prefix (for example notify.mobile_app_your_phone).
+      selector:
+        text:
+    max_items:
+      name: Maximum items
+      description: Maximum number of shopping-list names to include.
+      default: 8
+      selector:
+        number:
+          min: 1
+          max: 20
+          mode: box
+    app_path:
+      name: Itemized app path or base URL
+      description: >-
+        Optional Home Assistant panel path (such as /app/local_itemized or
+        /app/727c692a_itemized) or external itemized base URL used for tap-through
+        links.
+      default: "/app/local_itemized"
+      selector:
+        text:
+
+variables:
+  person: !input person
+  zone: !input zone
+  shopping_list_sensor: !input shopping_list_sensor
+  notify_action: !input notify_action
+  max_items: !input max_items
+  app_path: !input app_path
+  base_path: "{{ app_path.rstrip('/') }}"
+
+triggers:
+  - trigger: zone
+    entity_id: !input person
+    zone: !input zone
+    event: enter
+
+conditions:
+  - condition: template
+    value_template: "{{ states(shopping_list_sensor) | int(0) > 0 }}"
+
+actions:
+  - variables:
+      shopping_count: "{{ states(shopping_list_sensor) | int(0) }}"
+      shopping_names: >-
+        {{ (state_attr(shopping_list_sensor, 'products') or [])
+           | map(attribute='name') | list }}
+      shown_names: "{{ shopping_names[:max_items | int] }}"
+      remaining_count: >-
+        {{ [shopping_names | length - (max_items | int), 0] | max }}
+  - action: "{{ notify_action }}"
+    data:
+      title: Itemized shopping list
+      message: >-
+        {{ shopping_count }} item(s) on your list:
+        {{ shown_names | join('; ') }}{% if remaining_count > 0 %}; and
+        {{ remaining_count }} more{% endif %}
+      data:
+        url: "{{ base_path }}/shopping"
+        clickAction: "{{ base_path }}/shopping"

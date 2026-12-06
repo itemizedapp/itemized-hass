@@ -33,6 +33,7 @@ from custom_components.itemized.services import (
     SERVICE_CONSUME_ITEM,
     SERVICE_PRINT_LABEL,
     SERVICE_RESOLVE_PRODUCT,
+    SERVICE_SNOOZE_ITEM,
     SERVICE_TOGGLE_SHOPPING_LIST,
     SERVICES,
 )
@@ -151,6 +152,7 @@ async def test_missing_and_conflicting_targets(hass, setup_entry) -> None:
     for service in (
         SERVICE_CONSUME_ITEM,
         SERVICE_ADD_ITEM,
+        SERVICE_SNOOZE_ITEM,
         SERVICE_TOGGLE_SHOPPING_LIST,
         SERVICE_PRINT_LABEL,
     ):
@@ -169,6 +171,9 @@ async def test_missing_and_conflicting_targets(hass, setup_entry) -> None:
         (SERVICE_ADD_ITEM, {"name": "Milk", "quantity": 0}),
         (SERVICE_ADD_ITEM, {"name": "Milk", "quantity": 501}),
         (SERVICE_PRINT_LABEL, {"name": "Milk", "item_id": -1}),
+        (SERVICE_SNOOZE_ITEM, {"name": "Milk", "item_id": 0}),
+        (SERVICE_SNOOZE_ITEM, {"name": "Milk", "days": 0}),
+        (SERVICE_SNOOZE_ITEM, {"name": "Milk", "days": 366}),
         (SERVICE_RESOLVE_PRODUCT, {"query": "Milk", "limit": 0}),
         (SERVICE_RESOLVE_PRODUCT, {"query": "Milk", "limit": 51}),
     ],
@@ -245,6 +250,7 @@ async def test_multiple_entries_require_explicit_selection(
     [
         (SERVICE_CONSUME_ITEM, {"name": "Milk"}),
         (SERVICE_ADD_ITEM, {"name": "Milk"}),
+        (SERVICE_SNOOZE_ITEM, {"name": "Milk"}),
         (SERVICE_TOGGLE_SHOPPING_LIST, {"name": "Milk"}),
         (SERVICE_PRINT_LABEL, {"name": "Milk"}),
     ],
@@ -269,6 +275,7 @@ async def test_fuzzy_name_is_rejected_without_mutation(
     [
         (SERVICE_CONSUME_ITEM, {"name": "Milk"}),
         (SERVICE_ADD_ITEM, {"name": "Milk"}),
+        (SERVICE_SNOOZE_ITEM, {"name": "Milk"}),
         (SERVICE_TOGGLE_SHOPPING_LIST, {"name": "Milk"}),
         (SERVICE_PRINT_LABEL, {"name": "Milk"}),
     ],
@@ -292,6 +299,7 @@ async def test_ambiguous_name_is_rejected_without_mutation(
     [
         (SERVICE_CONSUME_ITEM, {"name": "Milk"}),
         (SERVICE_ADD_ITEM, {"name": "Milk"}),
+        (SERVICE_SNOOZE_ITEM, {"name": "Milk"}),
         (SERVICE_TOGGLE_SHOPPING_LIST, {"name": "Milk"}),
         (SERVICE_PRINT_LABEL, {"name": "Milk"}),
     ],
@@ -1152,3 +1160,280 @@ async def test_print_never_refreshes_with_shared_helper(
     await _call(hass, SERVICE_PRINT_LABEL, {"name": "Milk"})
 
     refresh.assert_not_called()
+
+
+async def test_snooze_single_item_by_name_defaults_to_7_days_and_refreshes(
+    hass, aioclient_mock, setup_entry, monkeypatch
+) -> None:
+    """Snoozing by name defaults to 7 days and next_item_id and refreshes."""
+    from datetime import date, timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    fixed_now = dt_util.as_local(dt_util.parse_datetime("2026-12-05T10:00:00Z"))
+    monkeypatch.setattr(dt_util, "now", lambda: fixed_now)
+    expected_due = (date(2026, 12, 5) + timedelta(days=7)).isoformat()
+
+    aioclient_mock.get(_resolve_url("Milk"), json=_resolve_payload())
+    aioclient_mock.patch(
+        f"{BASE_URL}/api/items/1001",
+        json={
+            "item": {
+                "id": 1001,
+                "product_id": 10,
+                "product_name": "Milk",
+                "location_name": "Kitchen > Fridge",
+                "due_on_date": expected_due,
+                "consumed_on_date": None,
+            }
+        },
+    )
+
+    response = await _call(hass, SERVICE_SNOOZE_ITEM, {"name": "Milk"})
+
+    assert response == {
+        "product_id": 10,
+        "product_name": "Milk",
+        "snoozed_item_ids": [1001],
+        "due_on_date": expected_due,
+        "updated_count": 1,
+    }
+    patch_call = next(
+        call for call in aioclient_mock.mock_calls if call[0].lower() == "patch"
+    )
+    assert str(patch_call[1]) == f"{BASE_URL}/api/items/1001"
+    assert patch_call[2] == {"due_on_date": expected_due}
+    assert "/api/summary" in _paths(aioclient_mock)
+    assert "/api/shopping-list" in _paths(aioclient_mock)
+
+
+async def test_snooze_explicit_item_by_product_id_and_custom_days(
+    hass, aioclient_mock, setup_entry, monkeypatch
+) -> None:
+    """Snoozing by product_id with explicit item_id and days patches that item."""
+    from homeassistant.util import dt as dt_util
+
+    monkeypatch.setattr(
+        dt_util,
+        "now",
+        lambda: dt_util.as_local(dt_util.parse_datetime("2026-12-05T10:00:00Z")),
+    )
+    aioclient_mock.get(f"{BASE_URL}/api/products/10", json=_product_payload())
+    aioclient_mock.patch(
+        f"{BASE_URL}/api/items/1004",
+        json={
+            "item": {
+                "id": 1004,
+                "product_id": 10,
+                "product_name": "Milk",
+                "due_on_date": "2026-12-19",
+                "consumed_on_date": None,
+            }
+        },
+    )
+
+    response = await _call(
+        hass,
+        SERVICE_SNOOZE_ITEM,
+        {"product_id": 10, "item_id": 1004, "days": 14},
+    )
+
+    assert response == {
+        "product_id": 10,
+        "product_name": "Milk",
+        "snoozed_item_ids": [1004],
+        "due_on_date": "2026-12-19",
+        "updated_count": 1,
+    }
+
+
+async def test_snooze_all_overdue_patches_every_overdue_unit_and_refreshes_concurrently(
+    hass, aioclient_mock, setup_entry, monkeypatch
+) -> None:
+    """all_overdue patches every overdue item for the product and refreshes."""
+    from urllib.parse import urlencode
+
+    from homeassistant.util import dt as dt_util
+
+    monkeypatch.setattr(
+        dt_util,
+        "now",
+        lambda: dt_util.as_local(dt_util.parse_datetime("2026-12-05T10:00:00Z")),
+    )
+    runtime = setup_entry.runtime_data
+    started: list[str] = []
+    both_started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def refresh() -> None:
+        started.append("refresh")
+        if len(started) == 2:
+            both_started.set()
+        await release.wait()
+
+    monkeypatch.setattr(runtime.coordinator, "async_refresh", refresh)
+    monkeypatch.setattr(runtime.shopping_list_coordinator, "async_refresh", refresh)
+
+    aioclient_mock.get(f"{BASE_URL}/api/products/10", json=_product_payload())
+    query = urlencode(
+        {"status": "in_stock", "due_before": "2026-12-04", "product_id": 10}
+    )
+    aioclient_mock.get(
+        f"{BASE_URL}/api/items?{query}",
+        json={
+            "items": [
+                {
+                    "id": 1001,
+                    "product_id": 10,
+                    "product_name": "Milk",
+                    "status": "in_stock",
+                    "due_on_date": "2026-12-01",
+                },
+                {
+                    "id": 1004,
+                    "product_id": 10,
+                    "product_name": "Milk",
+                    "status": "in_stock",
+                    "due_on_date": "2026-12-03",
+                },
+                {
+                    "id": 2001,
+                    "product_id": 99,
+                    "product_name": "Other",
+                    "status": "in_stock",
+                    "due_on_date": "2026-12-01",
+                },
+            ]
+        },
+    )
+    for item_id in (1001, 1004):
+        aioclient_mock.patch(
+            f"{BASE_URL}/api/items/{item_id}",
+            json={
+                "item": {
+                    "id": item_id,
+                    "product_id": 10,
+                    "product_name": "Milk",
+                    "due_on_date": "2026-12-12",
+                    "consumed_on_date": None,
+                }
+            },
+        )
+
+    task = asyncio.create_task(
+        _call(
+            hass,
+            SERVICE_SNOOZE_ITEM,
+            {"product_id": 10, "days": 7, "all_overdue": True},
+        )
+    )
+    await asyncio.wait_for(both_started.wait(), 1)
+    assert not task.done()
+    release.set()
+    response = await asyncio.wait_for(task, 1)
+
+    assert response == {
+        "product_id": 10,
+        "product_name": "Milk",
+        "snoozed_item_ids": [1001, 1004],
+        "due_on_date": "2026-12-12",
+        "updated_count": 2,
+    }
+    assert len(started) == 2
+
+
+async def test_snooze_all_overdue_rejects_when_none_overdue(
+    hass, aioclient_mock, setup_entry, monkeypatch
+) -> None:
+    """all_overdue fails with ServiceValidationError when no overdue units exist."""
+    from urllib.parse import urlencode
+
+    from homeassistant.util import dt as dt_util
+
+    monkeypatch.setattr(
+        dt_util,
+        "now",
+        lambda: dt_util.as_local(dt_util.parse_datetime("2026-12-05T10:00:00Z")),
+    )
+    aioclient_mock.get(f"{BASE_URL}/api/products/10", json=_product_payload())
+    query = urlencode(
+        {"status": "in_stock", "due_before": "2026-12-04", "product_id": 10}
+    )
+    aioclient_mock.get(f"{BASE_URL}/api/items?{query}", json={"items": []})
+
+    with pytest.raises(Exception, match="no overdue items"):
+        await _call(
+            hass,
+            SERVICE_SNOOZE_ITEM,
+            {"product_id": 10, "all_overdue": True},
+        )
+
+    assert _mutation_calls(aioclient_mock) == []
+
+
+async def test_snooze_all_overdue_requires_items_list_capability(
+    hass, aioclient_mock, mock_config_entry
+) -> None:
+    """all_overdue fails cleanly when items.list capability is unavailable."""
+    await _setup_entry(
+        hass,
+        aioclient_mock,
+        mock_config_entry,
+        capabilities={"items.list": False},
+    )
+    aioclient_mock.get(f"{BASE_URL}/api/products/10", json=_product_payload())
+
+    with pytest.raises(Exception, match="items.list"):
+        await _call(
+            hass,
+            SERVICE_SNOOZE_ITEM,
+            {"product_id": 10, "all_overdue": True},
+        )
+
+    assert _mutation_calls(aioclient_mock) == []
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"product_id": 10},
+        {"product_id": 10, "item_id": 9999},
+    ],
+)
+async def test_snooze_out_of_stock_or_non_instock_item_rejected_before_patch(
+    hass, aioclient_mock, setup_entry, data: dict
+) -> None:
+    """Out-of-stock products or non-instock item_id are rejected before PATCH."""
+    payload = _product_payload()
+    if "item_id" not in data:
+        payload["product"]["in_stock_count"] = 0
+        payload["items"] = []
+    aioclient_mock.get(f"{BASE_URL}/api/products/10", json=payload)
+
+    with pytest.raises(Exception, match="out of stock"):
+        await _call(hass, SERVICE_SNOOZE_ITEM, data)
+
+    assert _mutation_calls(aioclient_mock) == []
+
+
+async def test_snooze_without_response_returns_none(
+    hass, aioclient_mock, setup_entry
+) -> None:
+    """Calling snooze_item without return_response succeeds and returns None."""
+    aioclient_mock.get(_resolve_url("Milk"), json=_resolve_payload())
+    aioclient_mock.patch(
+        f"{BASE_URL}/api/items/1001",
+        json={
+            "item": {
+                "id": 1001,
+                "product_id": 10,
+                "product_name": "Milk",
+                "due_on_date": "2026-12-12",
+                "consumed_on_date": None,
+            }
+        },
+    )
+
+    result = await _call(hass, SERVICE_SNOOZE_ITEM, {"name": "Milk"}, response=False)
+
+    assert result is None

@@ -16,9 +16,14 @@ from custom_components.itemized.api import (
     ItemizedConnectionError,
     ItemizedNotFoundError,
     ItemizedValidationError,
+    is_ingress_or_app_url,
     normalize_base_url,
 )
-from custom_components.itemized.const import REQUIRED_CAPABILITIES
+from custom_components.itemized.const import (
+    CAPABILITY_EVENTS_STREAM,
+    CONF_ADDON_SLUG,
+    REQUIRED_CAPABILITIES,
+)
 from tests.helpers import API_TOKEN, BASE_URL, load_json_fixture
 
 
@@ -1087,3 +1092,266 @@ async def test_pin_shopping_list_product_malformed_payload(
 
     with pytest.raises(ItemizedApiError):
         await client.async_pin_shopping_list_product(13)
+
+
+def test_constants_exposed() -> None:
+    """New constants match the integration contract."""
+    assert CONF_ADDON_SLUG == "addon_slug"
+    assert CAPABILITY_EVENTS_STREAM == "events.stream"
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://ha.example.com/api/hassio_ingress/abc123", True),
+        ("https://ha.example.com/api/hassio_ingress", True),
+        ("https://ha.example.com/app/727c692a_itemized", True),
+        ("https://ha.example.com/app", True),
+        ("https://ha.example.com/APP/local_itemized/", True),
+        ("https://ha.example.com", False),
+        ("https://ha.example.com/itemized", False),
+        ("https://ha.example.com/my-app", False),
+        ("http://727c692a-itemized:8080", False),
+    ],
+)
+def test_is_ingress_or_app_url(url: str, expected: bool) -> None:
+    """Ingress and Home Assistant app panel paths are detected accurately."""
+    assert is_ingress_or_app_url(url) is expected
+
+
+async def test_get_items_with_product_id(hass, aioclient_mock) -> None:
+    """async_get_items sends product_id when provided."""
+    payload = {"items": [load_json_fixture("items.json")["items"][0]]}
+    query = urlencode(
+        {"status": "in_stock", "due_before": "2026-12-01", "product_id": 10}
+    )
+    aioclient_mock.get(f"{BASE_URL}/api/items?{query}", json=payload)
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    items = await client.async_get_items(
+        status="in_stock", due_before="2026-12-01", product_id=10
+    )
+
+    assert len(items) == 1
+    assert items[0].product_id == 10
+
+
+async def test_start_pairing_success_without_auth_header(hass, aioclient_mock) -> None:
+    """Starting pairing sends no Authorization header and parses session metadata."""
+    aioclient_mock.post(
+        f"{BASE_URL}/api/auth/pairing",
+        status=201,
+        json={
+            "user_code": "ABCD-2345",
+            "poll_secret": "secret-xyz",
+            "verification_path": "/pair/ABCD-2345",
+            "expires_in": 300,
+            "interval": 2,
+        },
+    )
+    client = ItemizedClient(BASE_URL, session=async_get_clientsession(hass))
+
+    session = await client.async_start_pairing("Home Assistant")
+
+    assert session.user_code == "ABCD-2345"
+    assert session.poll_secret == "secret-xyz"
+    assert session.verification_path == "/pair/ABCD-2345"
+    assert session.expires_in == 300
+    assert session.interval == 2
+    method, url, data, headers = aioclient_mock.mock_calls[0]
+    assert method.lower() == "post"
+    assert str(url) == f"{BASE_URL}/api/auth/pairing"
+    assert data == {"client_name": "Home Assistant"}
+    assert "Authorization" not in headers
+
+
+@pytest.mark.parametrize(
+    ("status", "exc_type"),
+    [
+        (404, ItemizedNotFoundError),
+        (403, ItemizedAuthError),
+        (422, ItemizedValidationError),
+    ],
+)
+async def test_start_pairing_error_mapping(
+    hass, aioclient_mock, status: int, exc_type: type[Exception]
+) -> None:
+    """Pairing start maps HTTP errors to typed client exceptions."""
+    aioclient_mock.post(
+        f"{BASE_URL}/api/auth/pairing",
+        status=status,
+        json={"error": "bad request"},
+    )
+    client = ItemizedClient(BASE_URL, session=async_get_clientsession(hass))
+
+    with pytest.raises(exc_type):
+        await client.async_start_pairing("Home Assistant")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {
+            "user_code": "ABCD-2345",
+            "poll_secret": "sec",
+            "expires_in": 0,
+            "interval": 2,
+        },
+        {
+            "user_code": "ABCD-2345",
+            "poll_secret": "sec",
+            "expires_in": 300,
+            "interval": -1,
+        },
+    ],
+)
+async def test_start_pairing_malformed_payload(hass, aioclient_mock, payload) -> None:
+    """Malformed pairing session responses raise ItemizedApiError."""
+    aioclient_mock.post(f"{BASE_URL}/api/auth/pairing", status=201, json=payload)
+    client = ItemizedClient(BASE_URL, session=async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedApiError):
+        await client.async_start_pairing()
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_status", "expected_token"),
+    [
+        ({"status": "pending"}, "pending", None),
+        (
+            {
+                "status": "approved",
+                "token": "itm_paired_123",
+                "token_name": "Home Assistant",
+            },
+            "approved",
+            "itm_paired_123",
+        ),
+        ({"status": "denied"}, "denied", None),
+        ({"status": "expired"}, "expired", None),
+    ],
+)
+async def test_poll_pairing_statuses(
+    hass,
+    aioclient_mock,
+    payload: dict,
+    expected_status: str,
+    expected_token: str | None,
+) -> None:
+    """Polling pairing parses every valid status without requiring an auth token."""
+    aioclient_mock.post(f"{BASE_URL}/api/auth/pairing/poll", json=payload)
+    client = ItemizedClient(BASE_URL, session=async_get_clientsession(hass))
+
+    result = await client.async_poll_pairing("secret-xyz")
+
+    assert result.status == expected_status
+    assert result.token == expected_token
+    _, _, data, headers = aioclient_mock.mock_calls[0]
+    assert data == {"poll_secret": "secret-xyz"}
+    assert "Authorization" not in headers
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"status": "unknown"},
+        {"status": "approved"},
+        {"status": "approved", "token": ""},
+    ],
+)
+async def test_poll_pairing_malformed_payload(hass, aioclient_mock, payload) -> None:
+    """Malformed or incomplete pairing poll payloads raise ItemizedApiError."""
+    aioclient_mock.post(f"{BASE_URL}/api/auth/pairing/poll", json=payload)
+    client = ItemizedClient(BASE_URL, session=async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedApiError):
+        await client.async_poll_pairing("secret-xyz")
+
+
+async def test_poll_pairing_invalid_secret_raises_auth_error(
+    hass, aioclient_mock
+) -> None:
+    """Invalid poll secret (401) raises ItemizedAuthError."""
+    aioclient_mock.post(f"{BASE_URL}/api/auth/pairing/poll", status=401)
+    client = ItemizedClient(BASE_URL, session=async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedAuthError):
+        await client.async_poll_pairing("bad-secret")
+
+
+async def test_patch_item_due_date_success(hass, aioclient_mock) -> None:
+    """PATCH /api/items/{id} parses server item payloads without an explicit status."""
+    aioclient_mock.patch(
+        f"{BASE_URL}/api/items/1001",
+        json={
+            "item": {
+                "id": 1001,
+                "product_id": 10,
+                "product_name": "Milk",
+                "location_name": "Kitchen > Fridge",
+                "due_on_date": "2026-12-12",
+                "consumed_on_date": None,
+            }
+        },
+    )
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    updated = await client.async_patch_item_due_date(1001, "2026-12-12")
+
+    method, url, data, headers = aioclient_mock.mock_calls[0]
+    assert method.lower() == "patch"
+    assert str(url) == f"{BASE_URL}/api/items/1001"
+    assert data == {"due_on_date": "2026-12-12"}
+    assert headers["Authorization"] == f"Bearer {API_TOKEN}"
+    assert updated.id == 1001
+    assert updated.product_id == 10
+    assert updated.product_name == "Milk"
+    assert updated.status == "in_stock"
+    assert updated.due_on_date == "2026-12-12"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "exc_type"),
+    [
+        ({"status": 401}, ItemizedAuthError),
+        ({"status": 404}, ItemizedNotFoundError),
+        ({"status": 422, "json": {"error": "invalid date"}}, ItemizedValidationError),
+        ({"exc": TimeoutError()}, ItemizedConnectionError),
+    ],
+)
+async def test_patch_item_due_date_errors(
+    hass, aioclient_mock, kwargs: dict, exc_type: type[Exception]
+) -> None:
+    """PATCH /api/items/{id} maps HTTP and transport errors accurately."""
+    aioclient_mock.patch(f"{BASE_URL}/api/items/1001", **kwargs)
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(exc_type):
+        await client.async_patch_item_due_date(1001, "2026-12-12")
+
+
+@pytest.mark.parametrize("payload", [{}, {"item": None}, {"item": {"id": "bad"}}])
+async def test_patch_item_due_date_malformed_payload(
+    hass, aioclient_mock, payload
+) -> None:
+    """Malformed item patch payloads raise ItemizedApiError."""
+    aioclient_mock.patch(f"{BASE_URL}/api/items/1001", json=payload)
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    with pytest.raises(ItemizedApiError):
+        await client.async_patch_item_due_date(1001, "2026-12-12")
+
+
+async def test_product_details_collects_in_stock_item_ids(hass, aioclient_mock) -> None:
+    """Product details include all unconsumed item IDs."""
+    payload = _product_payload()
+    payload["items"][1]["consumed_on_date"] = "2026-12-01"
+    aioclient_mock.get(f"{BASE_URL}/api/products/10", json=payload)
+    client = ItemizedClient(BASE_URL, API_TOKEN, async_get_clientsession(hass))
+
+    details = await client.async_get_product(10)
+
+    assert details.next_item_id == 1001
+    assert details.in_stock_item_ids == (1001,)

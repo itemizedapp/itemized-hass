@@ -18,6 +18,8 @@ from .models import (
     ItemizedData,
     ItemizedItem,
     ItemizedLocation,
+    ItemizedPairingPollResult,
+    ItemizedPairingSession,
     ItemizedPrintResult,
     ItemizedProductDetails,
     ItemizedResolveResult,
@@ -27,8 +29,11 @@ from .models import (
     parse_categories,
     parse_consume_result,
     parse_integration_info,
+    parse_item_response,
     parse_items,
     parse_locations,
+    parse_pairing_poll,
+    parse_pairing_session,
     parse_print_result,
     parse_product_details,
     parse_resolve_result,
@@ -85,16 +90,29 @@ def normalize_base_url(url: str) -> str:
     return normalized
 
 
+def is_ingress_or_app_url(url: str) -> bool:
+    """Return True if a URL points to a Home Assistant Ingress or App panel path."""
+    path = urlsplit(url.strip()).path.lower().rstrip("/")
+    return (
+        path == "/api/hassio_ingress"
+        or "/api/hassio_ingress/" in f"{path}/"
+        or path == "/app"
+        or path.startswith("/app/")
+    )
+
+
 class ItemizedClient:
-    """Client for the read-only itemized API v1 endpoints."""
+    """Client for the itemized API v1 endpoints."""
 
     def __init__(
         self,
         base_url: str,
-        api_token: str,
-        session: aiohttp.ClientSession,
+        api_token: str = "",
+        session: aiohttp.ClientSession | None = None,
     ) -> None:
         """Initialize the client with a normalized URL and shared session."""
+        if session is None:
+            raise ValueError("session must be provided")
         self._base_url = normalize_base_url(base_url)
         self._api_token = api_token
         self._session = session
@@ -110,13 +128,15 @@ class ItemizedClient:
         path: str,
         *,
         json_body: Mapping[str, Any] | None = None,
+        authenticated: bool = True,
     ) -> Any:
-        """Perform an authenticated request and decode JSON."""
+        """Perform a request and decode JSON."""
         url = f"{self._base_url}{path}"
         headers = {
-            "Authorization": f"Bearer {self._api_token}",
             "Accept": "application/json",
         }
+        if authenticated:
+            headers["Authorization"] = f"Bearer {self._api_token}"
         request_kwargs: dict[str, Any] = {}
         if json_body is not None:
             request_kwargs["json"] = dict(json_body)
@@ -216,13 +236,16 @@ class ItemizedClient:
         status: str = "in_stock",
         due_after: str | None = None,
         due_before: str | None = None,
+        product_id: int | None = None,
     ) -> tuple[ItemizedItem, ...]:
-        """Return items filtered by status and inclusive due-date bounds."""
+        """Return items filtered by status, product, and inclusive due-date bounds."""
         params: dict[str, str] = {"status": status}
         if due_after is not None:
             params["due_after"] = due_after
         if due_before is not None:
             params["due_before"] = due_before
+        if product_id is not None:
+            params["product_id"] = str(product_id)
 
         payload = await self._async_request("GET", f"/api/items?{urlencode(params)}")
         try:
@@ -398,6 +421,54 @@ class ItemizedClient:
         except (TypeError, ValueError) as err:
             raise ItemizedApiError(
                 "itemized returned an invalid print payload"
+            ) from err
+
+    async def async_start_pairing(
+        self, client_name: str = "Home Assistant"
+    ) -> ItemizedPairingSession:
+        """Start a browser-mediated pairing session."""
+        payload = await self._async_request(
+            "POST",
+            "/api/auth/pairing",
+            json_body={"client_name": client_name},
+            authenticated=False,
+        )
+        try:
+            return parse_pairing_session(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid pairing session payload"
+            ) from err
+
+    async def async_poll_pairing(self, poll_secret: str) -> ItemizedPairingPollResult:
+        """Poll a browser-mediated pairing session for approval."""
+        payload = await self._async_request(
+            "POST",
+            "/api/auth/pairing/poll",
+            json_body={"poll_secret": poll_secret},
+            authenticated=False,
+        )
+        try:
+            return parse_pairing_poll(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid pairing poll payload"
+            ) from err
+
+    async def async_patch_item_due_date(
+        self, item_id: int, due_on_date: str
+    ) -> ItemizedItem:
+        """Update an inventory item's due date."""
+        payload = await self._async_request(
+            "PATCH",
+            f"/api/items/{item_id}",
+            json_body={"due_on_date": due_on_date},
+        )
+        try:
+            return parse_item_response(payload)
+        except (TypeError, ValueError) as err:
+            raise ItemizedApiError(
+                "itemized returned an invalid item update payload"
             ) from err
 
 

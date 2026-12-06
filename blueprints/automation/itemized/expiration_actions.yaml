@@ -1,0 +1,218 @@
+blueprint:
+  name: Itemized expiration actions
+  description: >-
+    Send one actionable notification per expiring itemized product with Consumed
+    and Snooze buttons, powered directly by itemized-hass sensors and native
+    actions.
+  domain: automation
+  input:
+    overdue_sensor:
+      name: Overdue sensor
+      description: The Itemized Overdue sensor entity.
+      selector:
+        entity:
+          domain: sensor
+          integration: itemized
+    due_soon_sensor:
+      name: Due soon sensor
+      description: The Itemized Due soon sensor entity.
+      selector:
+        entity:
+          domain: sensor
+          integration: itemized
+    notify_action:
+      name: Notification action
+      description: >-
+        The full action shown in Developer Tools -> Actions, including the
+        notify. prefix (for example notify.mobile_app_your_phone). Must be a
+        Home Assistant Companion App action to support Consumed and Snooze buttons.
+      selector:
+        text:
+    notify_time:
+      name: Notification time
+      description: Time of day to check itemized for expiring products.
+      default: "08:30:00"
+      selector:
+        time:
+    snooze_days:
+      name: Snooze days
+      description: Number of days from today to move the due date forward when Snooze is tapped.
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 365
+          mode: box
+          unit_of_measurement: days
+    max_notifications:
+      name: Maximum notifications
+      description: Maximum number of product notifications to send per run.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 20
+          mode: box
+    app_path:
+      name: Itemized app path or base URL
+      description: >-
+        Optional Home Assistant panel path (such as /app/local_itemized or
+        /app/727c692a_itemized) or external itemized base URL used for tap-through
+        links.
+      default: "/app/local_itemized"
+      selector:
+        text:
+
+variables:
+  overdue_sensor: !input overdue_sensor
+  due_soon_sensor: !input due_soon_sensor
+  notify_action: !input notify_action
+  notify_time: !input notify_time
+  snooze_days: !input snooze_days
+  max_notifications: !input max_notifications
+  app_path: !input app_path
+  base_path: "{{ app_path.rstrip('/') }}"
+
+triggers:
+  - trigger: time
+    at: !input notify_time
+    id: schedule
+  - trigger: event
+    event_type: mobile_app_notification_action
+    id: notification_action
+
+conditions: []
+
+actions:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ (trigger.id | default('')) in ['', 'schedule'] }}
+        sequence:
+          - variables:
+              overdue_products: >-
+                {{ (state_attr(overdue_sensor, 'products') or [])
+                   | rejectattr('next_item_id', 'none') | list }}
+              due_soon_products: >-
+                {{ (state_attr(due_soon_sensor, 'products') or [])
+                   | rejectattr('next_item_id', 'none') | list }}
+              candidates: >-
+                {% set ns = namespace(items=[], seen=[]) %}
+                {% for product in overdue_products %}
+                {% if product.id not in ns.seen %}
+                {% set ns.seen = ns.seen + [product.id] %}
+                {% set ns.items = ns.items + [dict(product, itemized_kind='overdue')] %}
+                {% endif %}
+                {% endfor %}
+                {% for product in due_soon_products %}
+                {% if product.id not in ns.seen %}
+                {% set ns.seen = ns.seen + [product.id] %}
+                {% set ns.items = ns.items + [dict(product, itemized_kind='due_soon')] %}
+                {% endif %}
+                {% endfor %}
+                {{ ns.items[:max_notifications | int] }}
+          - repeat:
+              for_each: "{{ candidates }}"
+              sequence:
+                - variables:
+                    product: "{{ repeat.item }}"
+                    kind_tag: >-
+                      {{ 'OVERDUE' if product.itemized_kind == 'overdue' else 'DUESOON' }}
+                    notification_message: >-
+                      {% if product.itemized_kind == 'overdue' %}
+                      Overdue{% if product.next_due_on_date %} since {{ product.next_due_on_date }}{% endif %}
+                      {% else %}
+                      Due{% if product.next_due_on_date %} on {{ product.next_due_on_date }}{% else %} soon{% endif %}
+                      {% endif %}
+                - action: "{{ notify_action }}"
+                  data:
+                    title: >-
+                      {{ ('Overdue: ' if product.itemized_kind == 'overdue' else '')
+                         ~ product.name }}
+                    message: "{{ notification_message | trim }}"
+                    data:
+                      tag: "itemized-{{ product.id }}"
+                      group: itemized-expiration
+                      url: "{{ base_path }}/products/{{ product.id }}"
+                      clickAction: "{{ base_path }}/products/{{ product.id }}"
+                      actions:
+                        - action: "ITEMIZED_CONSUME_{{ kind_tag }}_{{ product.id }}_{{ product.next_item_id }}"
+                          title: Consumed
+                        - action: "ITEMIZED_SNOOZE_{{ kind_tag }}_{{ product.id }}_{{ product.next_item_id }}"
+                          title: "Snooze {{ snooze_days }}d"
+
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ (trigger.id | default('')) == 'notification_action' }}
+        sequence:
+          - variables:
+              itemized_action: "{{ trigger.event.data.action | default('') }}"
+              itemized_parts: "{{ itemized_action.split('_') }}"
+              itemized_verb: >-
+                {{ itemized_parts[1] if itemized_parts | length == 5 else '' }}
+              itemized_kind: >-
+                {{ itemized_parts[2] if itemized_parts | length == 5 else '' }}
+              itemized_product: >-
+                {{ itemized_parts[3] if itemized_parts | length == 5
+                   and itemized_parts[3].isdigit() else '' }}
+              itemized_item: >-
+                {{ itemized_parts[4] if itemized_parts | length == 5
+                   and itemized_parts[4].isdigit() else '' }}
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ itemized_verb in ['CONSUME', 'SNOOZE']
+                         and itemized_kind in ['OVERDUE', 'DUESOON']
+                         and itemized_product != '' and itemized_item != '' }}
+                sequence:
+                  - choose:
+                      - conditions:
+                          - condition: template
+                            value_template: "{{ itemized_verb == 'CONSUME' and itemized_kind == 'OVERDUE' }}"
+                        sequence:
+                          - action: itemized.consume_item
+                            data:
+                              product_id: "{{ itemized_product | int }}"
+                            continue_on_error: true
+                      - conditions:
+                          - condition: template
+                            value_template: "{{ itemized_verb == 'CONSUME' }}"
+                        sequence:
+                          - action: itemized.consume_item
+                            data:
+                              product_id: "{{ itemized_product | int }}"
+                              item_id: "{{ itemized_item | int }}"
+                            continue_on_error: true
+                      - conditions:
+                          - condition: template
+                            value_template: "{{ itemized_verb == 'SNOOZE' and itemized_kind == 'OVERDUE' }}"
+                        sequence:
+                          - action: itemized.snooze_item
+                            data:
+                              product_id: "{{ itemized_product | int }}"
+                              days: "{{ snooze_days | int }}"
+                              all_overdue: true
+                            continue_on_error: true
+                      - conditions:
+                          - condition: template
+                            value_template: "{{ itemized_verb == 'SNOOZE' }}"
+                        sequence:
+                          - action: itemized.snooze_item
+                            data:
+                              product_id: "{{ itemized_product | int }}"
+                              item_id: "{{ itemized_item | int }}"
+                              days: "{{ snooze_days | int }}"
+                              all_overdue: false
+                            continue_on_error: true
+                  - action: "{{ notify_action }}"
+                    data:
+                      message: clear_notification
+                      data:
+                        tag: "itemized-{{ itemized_product }}"
+                    continue_on_error: true
+
+mode: queued
+max: 10

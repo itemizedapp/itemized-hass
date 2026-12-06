@@ -3,28 +3,102 @@
     "step": {
       "user": {
         "title": "Connect to itemized",
-        "description": "Enter the base URL of your itemized server and a Personal API Token. See the [documentation]({documentation_url}) for help creating a token.",
+        "description": "Detected local Home Assistant App **{app_name}** (`{addon_slug}`). Choose how to connect.",
+        "menu_options": {
+          "local_app": "Connect to local Itemized App",
+          "manual": "Connect to an external itemized server"
+        }
+      },
+      "manual": {
+        "title": "Connect to itemized server",
+        "description": "Enter the base URL of your itemized server. Do not use a Home Assistant Ingress or `/app/` panel URL. See the [documentation]({documentation_url}) for details.",
         "data": {
           "url": "Server URL",
-          "api_token": "Personal API Token",
           "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
           "url": "The base URL of your itemized server, without a trailing slash.",
-          "api_token": "A token beginning with itm_ from itemized Settings > API Tokens.",
           "verify_ssl": "Disable only for a self-signed certificate you trust."
+        }
+      },
+      "pair": {
+        "title": "Approve pairing in itemized",
+        "description": "Waiting for approval in itemized."
+      },
+      "pair_failed": {
+        "title": "Pairing not completed",
+        "description": "{reason} You can retry browser pairing or enter a Personal API Token manually for {url}.",
+        "menu_options": {
+          "pair_retry": "Retry browser pairing",
+          "manual_token": "Enter Personal API Token manually",
+          "reauth_manual": "Enter Personal API Token manually"
+        }
+      },
+      "manual_token": {
+        "title": "Enter Personal API Token",
+        "description": "Enter a Personal API Token for {url}. See the [documentation]({documentation_url}) for help creating a token.",
+        "data": {
+          "api_token": "Personal API Token"
+        },
+        "data_description": {
+          "api_token": "A token beginning with itm_ from itemized Settings > API Tokens."
         }
       },
       "reauth_confirm": {
         "title": "Reauthenticate itemized",
-        "description": "The itemized server at {url} rejected the stored API token. Enter a replacement token.",
+        "description": "The itemized server at {url} rejected the stored API token. Choose how to reauthenticate.",
+        "menu_options": {
+          "reauth_pair": "Pair via browser",
+          "reauth_manual": "Enter Personal API Token manually"
+        }
+      },
+      "reauth_manual": {
+        "title": "Reauthenticate itemized",
+        "description": "Enter a replacement Personal API Token for {url}.",
         "data": {
           "api_token": "Personal API Token"
+        },
+        "data_description": {
+          "api_token": "A token beginning with itm_ from itemized Settings > API Tokens."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure itemized",
+        "description": "Detected local Home Assistant App **{app_name}** (`{addon_slug}`). Choose how to update this connection.",
+        "menu_options": {
+          "reconfigure_local_app": "Connect to local Itemized App",
+          "reconfigure_manual": "Use an external itemized server URL"
+        }
+      },
+      "reconfigure_manual": {
+        "title": "Reconfigure itemized server",
+        "description": "Update the base URL and SSL verification setting for your itemized server. Do not use a Home Assistant Ingress or `/app/` panel URL. See the [documentation]({documentation_url}) for details.",
+        "data": {
+          "url": "Server URL",
+          "verify_ssl": "Verify SSL certificate"
+        },
+        "data_description": {
+          "url": "The base URL of your itemized server, without a trailing slash.",
+          "verify_ssl": "Disable only for a self-signed certificate you trust."
+        }
+      },
+      "reconfigure_token": {
+        "title": "Update Personal API Token",
+        "description": "Enter a valid Personal API Token for {url}.",
+        "data": {
+          "api_token": "Personal API Token"
+        },
+        "data_description": {
+          "api_token": "A token beginning with itm_ from itemized Settings > API Tokens."
         }
       }
     },
+    "progress": {
+      "wait_for_pairing": "Open [Approve in Itemized]({url}) and approve code **{code}** (or visit [Pair]({pair_url}) and enter **{code}**).\n\nWaiting for approval..."
+    },
     "error": {
       "invalid_url": "Enter a valid HTTP or HTTPS server URL.",
+      "ingress_url_not_supported": "Home Assistant Ingress and `/app/` panel URLs cannot be used for API access. Use the local Itemized App option or the server's direct base URL.",
       "invalid_auth": "The itemized server rejected this API token.",
       "cannot_connect": "Unable to connect to the itemized server.",
       "incompatible_version": "This itemized server is not compatible with the integration.",
@@ -33,7 +107,9 @@
     },
     "abort": {
       "already_configured": "This itemized server is already configured.",
-      "reauth_successful": "Reauthentication was successful."
+      "addon_not_running": "The local Itemized App ({app_name}) is installed but not running. Start the App in Home Assistant Settings > Apps and try again.",
+      "reauth_successful": "Reauthentication was successful.",
+      "reconfigure_successful": "Configuration updated successfully."
     }
   },
   "options": {
@@ -204,6 +280,36 @@
           "description": "Optional exact inventory item ID. Prints an item label instead of a product label."
         }
       }
+    },
+    "snooze_item": {
+      "name": "Snooze item",
+      "description": "Advance the due date for an inventory item or all overdue units of an exactly targeted product.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "The itemized server to use. Required when more than one itemized entry is loaded."
+        },
+        "name": {
+          "name": "Product name",
+          "description": "Exact product name. Mutually exclusive with product ID."
+        },
+        "product_id": {
+          "name": "Product ID",
+          "description": "Exact itemized product ID. Mutually exclusive with product name."
+        },
+        "item_id": {
+          "name": "Item ID",
+          "description": "Optional exact inventory item ID. Defaults to the product's next in-stock item."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Number of days from today to set the new due date."
+        },
+        "all_overdue": {
+          "name": "All overdue",
+          "description": "Snooze every overdue in-stock unit of the targeted product instead of a single item."
+        }
+      }
     }
   },
   "exceptions": {
@@ -239,6 +345,9 @@
     },
     "out_of_stock": {
       "message": "The itemized product {name} is out of stock."
+    },
+    "no_overdue_items": {
+      "message": "The itemized product {name} has no overdue items."
     },
     "not_found": {
       "message": "The requested itemized product or item was not found."

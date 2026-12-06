@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
 
 import voluptuous as vol
@@ -17,6 +18,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.util import dt as dt_util
 
 from .api import (
     ItemizedApiError,
@@ -26,6 +28,7 @@ from .api import (
     ItemizedValidationError,
 )
 from .const import (
+    CAPABILITY_ITEMS_LIST,
     CAPABILITY_PRODUCTS_RESOLVE,
     CAPABILITY_SHOPPING_LIST_ADD,
     CAPABILITY_SHOPPING_LIST_READ,
@@ -47,6 +50,7 @@ if TYPE_CHECKING:
 SERVICE_RESOLVE_PRODUCT = "resolve_product"
 SERVICE_CONSUME_ITEM = "consume_item"
 SERVICE_ADD_ITEM = "add_item"
+SERVICE_SNOOZE_ITEM = "snooze_item"
 SERVICE_TOGGLE_SHOPPING_LIST = "toggle_shopping_list"
 SERVICE_PRINT_LABEL = "print_label"
 
@@ -54,6 +58,7 @@ SERVICES: tuple[str, ...] = (
     SERVICE_RESOLVE_PRODUCT,
     SERVICE_CONSUME_ITEM,
     SERVICE_ADD_ITEM,
+    SERVICE_SNOOZE_ITEM,
     SERVICE_TOGGLE_SHOPPING_LIST,
     SERVICE_PRINT_LABEL,
 )
@@ -61,6 +66,7 @@ SERVICES: tuple[str, ...] = (
 POSITIVE_ID = vol.All(cv.positive_int, vol.Range(min=1))
 LIMIT = vol.All(cv.positive_int, vol.Range(min=1, max=50))
 QUANTITY = vol.All(cv.positive_int, vol.Range(min=1, max=500))
+SNOOZE_DAYS = vol.All(cv.positive_int, vol.Range(min=1, max=365))
 SHOPPING_LIST_ACTIONS = ("add", "remove", "toggle")
 
 
@@ -123,6 +129,16 @@ SCHEMA_PRINT_LABEL = vol.Schema(
     }
 )
 
+SCHEMA_SNOOZE_ITEM = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        **_target_fields(),
+        vol.Optional("item_id"): POSITIVE_ID,
+        vol.Optional("days", default=7): SNOOZE_DAYS,
+        vol.Optional("all_overdue", default=False): cv.boolean,
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _ProductTarget:
@@ -133,6 +149,7 @@ class _ProductTarget:
     in_stock_count: int
     next_item_id: int | None
     on_shopping_list: bool
+    in_stock_item_ids: tuple[int, ...] | None = None
 
 
 _T = TypeVar("_T")
@@ -239,6 +256,7 @@ def _target_from_details(details: ItemizedProductDetails) -> _ProductTarget:
         in_stock_count=details.in_stock_count,
         next_item_id=details.next_item_id,
         on_shopping_list=details.on_shopping_list,
+        in_stock_item_ids=details.in_stock_item_ids,
     )
 
 
@@ -526,10 +544,82 @@ async def _handle_print_label(call: ServiceCall) -> ServiceResponse | None:
     return _response(call, payload)
 
 
+async def _handle_snooze_item(call: ServiceCall) -> ServiceResponse | None:
+    """Advance the due date for one item or all overdue units of a product."""
+    entry = _entry_for_call(call.hass, call)
+    runtime = _runtime(entry)
+    target = await _async_product_target(runtime, call.data)
+
+    days = int(call.data.get("days", 7))
+    all_overdue = bool(call.data.get("all_overdue", False))
+    today = dt_util.now().date()
+    today_iso = today.isoformat()
+    new_due_date = (today + timedelta(days=days)).isoformat()
+
+    snoozed_item_ids: list[int] = []
+    if all_overdue:
+        _require_capability(runtime, CAPABILITY_ITEMS_LIST)
+        yesterday_iso = (today - timedelta(days=1)).isoformat()
+        items = await _async_client_call(
+            runtime.client.async_get_items(
+                status="in_stock",
+                due_before=yesterday_iso,
+                product_id=target.product_id,
+            )
+        )
+        overdue_items = [
+            item
+            for item in items
+            if item.product_id == target.product_id
+            and item.due_on_date is not None
+            and item.due_on_date < today_iso
+        ]
+        if not overdue_items:
+            raise _validation_error("no_overdue_items", name=target.name)
+
+        for item in overdue_items:
+            updated = await _async_client_call(
+                runtime.client.async_patch_item_due_date(item.id, new_due_date)
+            )
+            snoozed_item_ids.append(updated.id)
+    else:
+        if target.in_stock_count == 0 or target.next_item_id is None:
+            raise _validation_error("out_of_stock", name=target.name)
+
+        explicit_item_id = call.data.get("item_id")
+        item_id = explicit_item_id or target.next_item_id
+        if explicit_item_id is not None:
+            in_stock_ids = target.in_stock_item_ids
+            if in_stock_ids is None and explicit_item_id != target.next_item_id:
+                details = await _async_client_call(
+                    runtime.client.async_get_product(target.product_id)
+                )
+                in_stock_ids = details.in_stock_item_ids
+            if in_stock_ids is not None and explicit_item_id not in in_stock_ids:
+                raise _validation_error("out_of_stock", name=target.name)
+
+        updated = await _async_client_call(
+            runtime.client.async_patch_item_due_date(item_id, new_due_date)
+        )
+        snoozed_item_ids.append(updated.id)
+
+    await _async_refresh(runtime)
+
+    payload = {
+        "product_id": target.product_id,
+        "product_name": target.name,
+        "snoozed_item_ids": snoozed_item_ids,
+        "due_on_date": new_due_date,
+        "updated_count": len(snoozed_item_ids),
+    }
+    return _response(call, payload)
+
+
 _SERVICE_HANDLERS = (
     (SERVICE_RESOLVE_PRODUCT, _handle_resolve_product, SCHEMA_RESOLVE_PRODUCT),
     (SERVICE_CONSUME_ITEM, _handle_consume_item, SCHEMA_CONSUME_ITEM),
     (SERVICE_ADD_ITEM, _handle_add_item, SCHEMA_ADD_ITEM),
+    (SERVICE_SNOOZE_ITEM, _handle_snooze_item, SCHEMA_SNOOZE_ITEM),
     (
         SERVICE_TOGGLE_SHOPPING_LIST,
         _handle_toggle_shopping_list,
